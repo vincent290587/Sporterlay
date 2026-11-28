@@ -436,11 +436,30 @@ def new_level():
         eal.make_directory(MAP.rsplit("/", 1)[0])
         if not levels.new_level_from_template(MAP, TEMPLATE):
             raise RuntimeError(f"couldn't make {MAP} from {TEMPLATE}")
-    ours = (unreal.LandscapeProxy, unreal.StaticMeshActor, unreal.RideRoute, unreal.TreeField)
+    ours = (unreal.LandscapeProxy, unreal.StaticMeshActor, unreal.RideRoute, unreal.TreeField,
+            unreal.PostProcessVolume)
     gone = [a for a in actors.get_all_level_actors() if isinstance(a, ours)]
     for a in gone:   # the template's floor is a StaticMeshActor too
         actors.destroy_actor(a)
     log(f"level {MAP} ({len(gone)} old actors removed)")
+
+
+EXPOSURE_BIAS = -0.7   # EV under the template's auto exposure: sunlit road and grass came out glaring
+BLOOM = 0.35           # the default 0.675 haloed the bright sky through the leaves
+
+
+def post_process():
+    """One unbound volume over the whole level: the template's light, a little darker."""
+    v = actors.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 0))
+    v.set_actor_label("PostProcess")
+    v.set_editor_property("unbound", True)
+    s = v.get_editor_property("settings")
+    s.set_editor_property("override_auto_exposure_bias", True)
+    s.set_editor_property("auto_exposure_bias", EXPOSURE_BIAS)
+    s.set_editor_property("override_bloom_intensity", True)
+    s.set_editor_property("bloom_intensity", BLOOM)
+    v.set_editor_property("settings", s)
+    log(f"post process: exposure {EXPOSURE_BIAS:+} EV, bloom {BLOOM}")
 
 
 def aim_sun(info):
@@ -553,6 +572,7 @@ def main():
     eal.make_directory(MATS)
     new_level()
     aim_sun(info)
+    post_process()
     global CORE_STEP_M
     CORE_STEP_M = info["core"]["step_m"]
     ground = megascans_ground(f"{MATS}/M_Ground", info["layers"], grass_types(clump_meshes(info)))
