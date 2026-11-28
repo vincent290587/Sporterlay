@@ -118,7 +118,14 @@ GRASS = {
                ("clump:short", "", 150, (0.7, 1.1), 80)],
 }
 # stylized grass colours (linear): root, and two tip colours each clump picks between
-CLUMP_ROOT = (0.035, 0.05, 0.015)
+CLUMP_ROOT = (0.06, 0.08, 0.025)   # 0.035 went near black in shade
+CLUMP_SUBSURFACE = 1.2               # light through the blades, x the blade colour
+# the Megascans packs are each tuned differently: Grass_Clumps lets twice the light through its
+# leaves (10) and glowed yellow next to the other grasses. Every plant gets a child instance of
+# its own material with these, so the packs match (and the Fab assets stay untouched)
+GRASS_TRANSLUCENCY = {"Translucency Tint": (0.33, 0.50, 0.30),
+                      "Translucency Controls": (1.0, 5.0, 0.6),
+                      "Translucency Controls Leaves": (1.0, 5.0, 0.6)}
 CLUMP_TIPS = {"short": ((0.20, 0.17, 0.05), (0.12, 0.16, 0.04)),
               "average": ((0.13, 0.21, 0.04), (0.26, 0.22, 0.07)),
               "tall": ((0.10, 0.18, 0.04), (0.30, 0.20, 0.07))}
@@ -290,6 +297,9 @@ def clump_material(path, tip_a, tip_b):
     m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
     m.set_editor_property("two_sided", True)
     m.set_editor_property("used_with_instanced_static_meshes", True)
+    # the Megascans grasses are two-sided foliage: lit from behind they glow, so default-lit
+    # clumps beside them looked like dark cardboard
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
     tc = node(m, unreal.MaterialExpressionTextureCoordinate, -1400, 0)
     v = node(m, unreal.MaterialExpressionComponentMask, -1250, 0, g=True)
     wire(m, tc, v)
@@ -308,6 +318,9 @@ def clump_material(path, tip_a, tip_b):
     wire(m, tip, col, "B")
     wire(m, ramp, col, "Alpha")
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    sss = node(m, unreal.MaterialExpressionMultiply, -500, 200, const_b=CLUMP_SUBSURFACE)
+    wire(m, col, sss, "A")
+    mel.connect_material_property(sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
     mel.connect_material_property(scalar(m, 0.85, -700, 300), "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(scalar(m, 0.0, -700, 400), "", unreal.MaterialProperty.MP_SPECULAR)
     # the blades' normals all point up (lit like the ground under them); a two-sided material
@@ -340,6 +353,28 @@ def clump_meshes(info):
     return out
 
 
+MATCHED = {}
+
+
+def matched_plant_materials(mesh):
+    """Override list for a Megascans plant: a child of each slot's instance with the shared
+    GRASS_TRANSLUCENCY (made fresh once per run; the variants of a plant share theirs)."""
+    out = []
+    for slot in mesh.get_editor_property("static_materials"):
+        mi = slot.get_editor_property("material_interface")
+        path = f"{MATS}/Grass/{mi.get_name()}_Matched"
+        child = MATCHED.get(path)
+        if not child:
+            child = MATCHED[path] = fresh(path, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+            mel.set_material_instance_parent(child, mi)
+            for name, v in GRASS_TRANSLUCENCY.items():
+                mel.set_material_instance_vector_parameter_value(child, name, unreal.LinearColor(*v, 1.0))
+            mel.update_material_instance(child)
+            eal.save_loaded_asset(child)
+        out.append(child)
+    return out
+
+
 def grass_types(clumps):
     out = {}
     for layer, kinds in GRASS.items():
@@ -353,6 +388,8 @@ def grass_types(clumps):
                 allow_instancing(mesh)
                 g = unreal.GrassVariety()
                 g.set_editor_property("grass_mesh", mesh)
+                if not folder.startswith("clump:"):
+                    g.set_editor_property("override_materials", matched_plant_materials(mesh))
                 g.set_editor_property("grass_density", unreal.PerPlatformFloat(default=density / len(meshes)))
                 g.set_editor_property("start_cull_distance", unreal.PerPlatformInt(default=int(cull_m * 60)))
                 g.set_editor_property("end_cull_distance", unreal.PerPlatformInt(default=int(cull_m * 100)))
