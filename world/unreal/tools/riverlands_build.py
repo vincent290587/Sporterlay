@@ -109,13 +109,22 @@ GRASS = {
     "Grass": [("Wild_Grass_sjliZ/Medium/sjliZ_tier_2/StaticMeshes/SM_sjliZ", "ABCDE", 300, (0.8, 1.2), 35),
               ("Rough_Meadow_Grass_skFjJ/Medium/skFjJ_tier_2/StaticMeshes/SM_skFjJ", "ABCDE", 80, (0.8, 1.1), 35),
               ("clump:average", "", 900, (0.8, 1.3), 120),
-              ("clump:tall", "", 120, (0.8, 1.2), 120)],
+              ("clump:tall", "", 120, (0.8, 1.2), 120),
+              # flowers dotted through the meadow
+              ("Field_Poppy_vmcobd0ja/Medium/vmcobd0ja_tier_2/StaticMeshes/SM_vmcobd0ja", "ABCDEFGH", 6, (0.8, 1.2), 45),
+              ("White_Windflower_sktlN/Medium/sktlN_tier_2/StaticMeshes/SM_sktlN", "ABCDE", 4, (0.6, 1.0), 45)],
     "Heath": [("Grass_Clumps_rbojr/Medium/rbojr_tier_2/StaticMeshes/SM_rbojr", "ABC", 120, (0.7, 1.0), 35),
-              ("clump:short", "", 900, (0.8, 1.3), 110)],
+              ("clump:short", "", 900, (0.8, 1.3), 110),
+              ("Native_Violet_ultkcfeja/Medium/ultkcfeja_tier_2/StaticMeshes/SM_ultkcfeja", "ABCDEFGH", 8, (0.8, 1.2), 30),
+              ("Field_Poppy_vmcobd0ja/Medium/vmcobd0ja_tier_2/StaticMeshes/SM_vmcobd0ja", "ABCDEFGH", 3, (0.7, 1.0), 45)],
     "Wet": [("Wild_Grass_vlkhcbxia/Medium/vlkhcbxia_tier_2/StaticMeshes/SM_vlkhcbxia", "ABCDEFGH", 200, (0.9, 1.3), 35),
             ("clump:tall", "", 700, (0.8, 1.3), 110)],
     "Forest": [("Grass_Clumps_qmBr2/Medium/qmBr2_tier_2/StaticMeshes/SM_qmBr2", "ABC", 40, (0.7, 1.0), 35),
-               ("clump:short", "", 150, (0.7, 1.1), 80)],
+               ("clump:short", "", 150, (0.7, 1.1), 80),
+               # forest floor: ferns and lingonberry under the trees
+               ("Fern_rmAsg/Medium/rmAsg_tier_2/StaticMeshes/SM_rmAsg", "ABCDEF", 30, (0.7, 1.2), 50),
+               ("Beech_Fern_vmkpdbeia/Medium/vmkpdbeia_tier_2/StaticMeshes/SM_vmkpdbeia", "ABCDEFGH", 25, (0.8, 1.2), 40),
+               ("Lingonberry_wjhjahlqx/Medium/wjhjahlqx_tier_2/StaticMeshes/SM_wjhjahlqx", "ABCDEFGH", 10, (0.8, 1.2), 25)],
 }
 # stylized grass colours (linear): root, and two tip colours each clump picks between
 CLUMP_ROOT = (0.06, 0.08, 0.025)   # 0.035 went near black in shade
@@ -660,6 +669,59 @@ def trees(info):
     log(f"trees: {t.get_tree_count()} (models: {', '.join(found) or 'none, placeholders'})")
 
 
+# roadside props (props.csv from riverlands_prep.py, species "<kind><variant>"): per kind the
+# meshes in the order of prep's PROP_KINDS weights, the share of a prop's height sunk into the
+# ground, and the cull distance. Megascans scans are real size: a prop's scale is relative to it.
+M3D = "/Game/Fab/Megascans/3D"
+def ms3d(folder, tier=None):
+    code = folder.rsplit("_", 1)[1]
+    return f"{M3D}/{folder}/Medium/{code}_tier_2/StaticMeshes/{tier or code + '_tier_2'}"
+PROPS = {
+    "boulder": ([ms3d("Nordic_Forest_Cluster_Medium_xisgcic"), ms3d("Nordic_Forest_Ledge_Moss_Small_02_tlnvecpfa"),
+                 ms3d("Granite_Boulder_rjxuY"), ms3d("Icelandic_Boulder_sjfrI"), ms3d("Nordic_Boulder_vi2gecbmw"),
+                 ms3d("Mossy_Forest_Boulder_wgsqdh2"), ms3d("Japanese_Mossy_Boulder_ve1hda1")], 0.2),
+    "rubble": ([ms3d("Limestone_Rubble_ubxbejwda")], 0.1),
+    "deadwood": ([ms3d("Fallen_Log_rjjw2"), ms3d("Fallen_Pine_Tree_rfgxx"), ms3d("Fallen_Pine_Tree_rfixH"),
+                  ms3d("Nordic_Forest_Tree_Fallen_Medium_tkerbglda"), ms3d("Mossy_Tree_Branch_qdupS")], 0.15),
+    "shrub": ([f"{TREES}/SM_Shrub_A", f"{TREES}/SM_Twisted_B"], 0.05),
+    "wall": ([ms3d("Japanese_Stone_Wall_ud0sdajfa")], 0.05),
+    "fence_rail": ([ms3d("Modular_Fence_ufflaitdw", "ufflaitdw_LOD0_TIER2_001")], 0.08),
+    "fence_post": ([ms3d("Modular_Fence_ufflaitdw", "ufflaitdw_LOD0_TIER2_000")], 0.08),
+}
+PROPS_CULL_M = 400.0
+
+
+def props(info):
+    """Rocks, deadwood, shrubs, fences and walls along the road: a second TreeField (placed by
+    height, keeping proportions, the lowest point sunk into the ground), one species per mesh
+    so each keeps its natural size."""
+    if not info.get("props"):
+        return
+    t = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
+    t.set_actor_label("Props")
+    t.set_editor_property("csv_file", os.path.join(DATA, info["props"]))
+    t.set_editor_property("cull_distance", PROPS_CULL_M * 100.0)
+    species, missing = {}, []
+    for kind, (paths, sink) in PROPS.items():
+        for v, path in enumerate(paths):
+            mesh = load(path)
+            if not mesh:
+                missing.append(f"{kind}{v}")
+                continue
+            allow_instancing(mesh)
+            b = mesh.get_bounding_box()
+            height = (b.max.z - b.min.z) / 100.0
+            sp = unreal.TreeSpecies()
+            sp.set_editor_property("meshes", [mesh])
+            sp.set_editor_property("keep_proportions", True)
+            sp.set_editor_property("size_m", unreal.Vector2D(height, height))
+            sp.set_editor_property("sink_m", sink * height)
+            species[f"{kind}{v}"] = sp
+    t.set_editor_property("species", species)
+    t.rebuild()
+    log(f"props: {t.get_tree_count()} from {len(species)} meshes" + (f", missing {missing}" if missing else ""))
+
+
 def main():
     unreal.AssetRegistryHelpers.get_asset_registry().search_all_assets(True)   # wait for the scan
     info = json.load(open(os.path.join(DATA, "landscape.json")))
@@ -678,6 +740,7 @@ def main():
     road(info, road_material(f"{MATS}/M_Road", info["road_half_width_m"], info["road_shoulder_m"]))
     water(info, plain_material(f"{MATS}/M_Water", (0.01, 0.03, 0.04), 0.03, 1.0))
     trees(info)
+    props(info)
     levels.save_current_level()
     eal.save_directory(ASSETS, only_if_is_dirty=True, recursive=True)
     log("saved")

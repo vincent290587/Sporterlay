@@ -444,6 +444,142 @@ def grass_clumps(out, seed):
         np.asarray(tris, dtype="<i4").tofile(out / f"grass_{kind}_tris.i32")
 
 
+PROP_BAND = (2.0, 26.0)   # m beyond the road's edge where scattered props go
+PROP_STEP = 0.8           # m between candidate stations along the road
+# kind: variant weights (riverlands_build.py PROPS has one mesh per variant, same order),
+# scale range, spacing radius m
+PROP_KINDS = {
+    "boulder": ([3, 3, 3, 1, 0.3, 2, 2], (0.7, 1.3), 1.6),   # cluster, ledge, granite, icelandic, nordic, mossy, japanese
+    "rubble": ([1], (0.8, 1.3), 1.8),
+    "deadwood": ([3, 2, 2, 1, 2], (0.8, 1.2), 1.8),          # log, fallen pine x2, nordic fallen tree, branch
+    "shrub": ([3, 3], (0.45, 0.75), 1.8),                    # Shrub_A, Twisted_B
+}
+FENCE_OFFSET = 3.6        # m beyond the road's edge
+FENCE_RAIL_M = 3.0        # the fence rail's length (pivot at one end)
+WALL_M = 4.25             # the stone wall section's length (pivot in the middle)
+FENCE_RUN_M = (50.0, 220.0)
+FENCE_SHARE = 0.22        # of the eligible meadow road that gets a fence or a wall
+
+
+def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, seed):
+    """What a rider passes: mossy boulders in loose clusters (more on rocky ground), rubble on
+    scree, deadwood and shrubs on forest edges, and runs of wooden fence or dry-stone wall
+    along some meadow stretches. Kept off the road and its shoulders, out of water, and away
+    from tree trunks and each other. Returns rows (x, z, ground y, species, scale, yaw), m."""
+    rng = np.random.default_rng(seed + 1300)
+    pts = road[road[:, 3] == 0][:, :3]   # not on bridges: the banks there are steep and wet
+    seg = np.diff(pts, axis=0)
+    seg_len = np.linalg.norm(seg[:, [0, 2]], axis=1)
+    keep_seg = seg_len < 20.0            # the gaps where bridges were cut out
+    st, tg = [], []
+    for p, s, n, k in zip(pts[:-1], seg, seg_len, keep_seg):
+        if not k:
+            continue
+        m = max(1, int(n / PROP_STEP))
+        for j in range(m):
+            st.append(p + s * (j / m))
+            tg.append(s)
+    base = np.array(st)
+    tang = np.array(tg)[:, [0, 2]]
+    tang /= np.maximum(np.linalg.norm(tang, axis=1, keepdims=True), 1e-6)
+    normal = np.stack([-tang[:, 1], tang[:, 0]], axis=1)
+
+    gy, gx = np.gradient(h, CORE_STEP)
+    slope_g = np.sqrt(gx * gx + gy * gy)
+    del gx, gy
+    rocky_g = np.clip(w["Rock"] + w["Scree"], 0, 1)
+    cluster_g = smoothstep(0.05, 0.45, fbm(xs, xs, 30.0, 2, seed + 1310))
+
+    def sample(cx, cz):
+        at = lambda g: bilinear(g, xs[0], CORE_STEP, cx, cz, points=True)
+        return {"slope": at(slope_g), "rd": at(road_dist), "ground": at(h), "wet": at(w["Wet"]),
+                "rocky": at(rocky_g), "scree": at(w["Scree"]), "forest": at(w["Forest"]),
+                "snow": at(w["Snow"]), "water": at(water_lvl), "clump": at(cluster_g)}
+
+    occ = {}
+    for tx, tz in tree_xz:
+        occ[(int(math.floor(tx)), int(math.floor(tz)))] = 1.4
+
+    def free(x, z, r):
+        ci, cj = int(math.floor(x)), int(math.floor(z))
+        n = int(math.ceil(r + 1.8))
+        return not any((ci + a, cj + b) in occ and math.hypot(a, b) < r + occ[(ci + a, cj + b)]
+                       for a in range(-n, n + 1) for b in range(-n, n + 1))
+
+    rows = []
+
+    # fences and walls first: they claim their line, scattered props keep clear of it
+    f = sample(base[:, 0] + normal[:, 0] * (half_width + FENCE_OFFSET), base[:, 2] + normal[:, 1] * (half_width + FENCE_OFFSET))
+    meadow = (f["forest"] < 0.15) & (f["rocky"] < 0.3) & (f["wet"] < 0.5) & (f["slope"] < 0.3) & (f["snow"] < 0.1)
+    i = 0
+    while i < len(base):
+        run = int(rng.uniform(*FENCE_RUN_M) / PROP_STEP)
+        j = min(i + run, len(base))
+        if meadow[i:j].mean() > 0.8 and rng.random() < FENCE_SHARE * 2.5:
+            side = rng.choice([-1.0, 1.0])
+            wall = rng.random() < 0.35
+            off = half_width + FENCE_OFFSET + (0.3 if wall else 0.0)
+            line = np.stack([base[i:j, 0] + normal[i:j, 0] * side * off, base[i:j, 2] + normal[i:j, 1] * side * off], 1)
+            piece = WALL_M if wall else FENCE_RAIL_M
+            # resample the offset line into equal pieces
+            d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+            marks = np.arange(0, d[-1] - piece, piece)
+            px = np.interp(marks, d, line[:, 0])
+            pz = np.interp(marks, d, line[:, 1])
+            qx = np.interp(marks + piece, d, line[:, 0])
+            qz = np.interp(marks + piece, d, line[:, 1])
+            mx, mz = (px + qx) / 2, (pz + qz) / 2
+            s = sample(mx, mz)
+            ok = (s["rd"] > half_width + 2.0) & (s["ground"] > s["water"] + 0.3)
+            for k in range(len(marks)):
+                yaw = math.degrees(math.atan2(qz[k] - pz[k], qx[k] - px[k]))
+                if not ok[k] or not free(mx[k], mz[k], 0.6):
+                    continue
+                if wall:
+                    # the scan is one-sided (open behind), so a second copy turned round
+                    # backs onto it: a wall seen from the far side was black and full of holes
+                    k_ = rng.uniform(0.95, 1.1)
+                    rows.append((mx[k], mz[k], s["ground"][k], "wall0", k_, yaw))
+                    rows.append((mx[k], mz[k], s["ground"][k], "wall0", k_, yaw + 180.0))
+                else:
+                    g0 = sample(np.array([px[k]]), np.array([pz[k]]))["ground"][0]
+                    rows.append((px[k], pz[k], g0, "fence_rail0", 1.0, yaw))
+                    rows.append((px[k], pz[k], g0, "fence_post0", 1.0, yaw))
+            for k in range(len(marks)):
+                occ[(int(math.floor(mx[k])), int(math.floor(mz[k])))] = 1.0
+        i = j
+
+    # scattered props: one candidate per station, on a random side
+    side = rng.choice([-1.0, 1.0], len(base))
+    off = half_width + PROP_BAND[0] + (PROP_BAND[1] - PROP_BAND[0]) * rng.random(len(base)) ** 1.6
+    along = rng.uniform(-PROP_STEP, PROP_STEP, len(base))
+    cx = base[:, 0] + normal[:, 0] * side * off + tang[:, 0] * along
+    cz = base[:, 2] + normal[:, 1] * side * off + tang[:, 1] * along
+    s = sample(cx, cz)
+    ok = (s["rd"] > half_width + PROP_BAND[0] - 0.3) & (s["ground"] > s["water"] + 0.4) & (s["snow"] < 0.3) & (s["slope"] < 1.2)
+    edge = smoothstep(0.1, 0.35, s["forest"]) * (1 - smoothstep(0.8, 0.97, s["forest"]))
+    p = {
+        "boulder": 0.012 + 0.10 * s["clump"] + 0.30 * s["rocky"] + 0.04 * smoothstep(0.25, 0.7, s["slope"]),
+        "rubble": 0.25 * s["scree"] + 0.04 * s["rocky"],
+        "deadwood": 0.06 * edge + 0.03 * smoothstep(0.5, 0.9, s["forest"]),
+        "shrub": (0.03 + 0.22 * edge) * (1 - 0.7 * s["wet"]) * (1 - s["rocky"]),
+    }
+    u = rng.random(len(base))
+    lo = np.zeros(len(base))
+    for kind, prob in p.items():
+        weights, (k0, k1), radius = PROP_KINDS[kind]
+        hit = ok & (u >= lo) & (u < lo + prob)
+        lo = lo + prob
+        wn = np.array(weights, float) / sum(weights)
+        for i in np.flatnonzero(hit):
+            if not free(cx[i], cz[i], radius):
+                continue
+            occ[(int(math.floor(cx[i])), int(math.floor(cz[i])))] = radius
+            v = rng.choice(len(wn), p=wn)
+            rows.append((cx[i], cz[i], s["ground"][i], f"{kind}{v}", rng.uniform(k0, k1), rng.uniform(0, 360)))
+    return rows
+
+
 def sample_core(h, xs, x, z):
     return bilinear(h, xs[0], CORE_STEP, np.asarray(x), np.asarray(z), points=True)
 
@@ -497,7 +633,8 @@ def main():
     png(out / "far_height.png", to_u16(hf, zmin, zmax), 16)
 
     print("paint layers")
-    w8 = to_u8_weights(layers(xs, meta, ex, h, road_dist, seed))
+    weights = layers(xs, meta, ex, h, road_dist, seed)
+    w8 = to_u8_weights(weights)
     for name in LAYERS:
         png(out / "layers" / f"{name}.png", w8[name], 8)
 
@@ -519,6 +656,22 @@ def main():
         f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")
         for t, z, a in zip(trees, tz, yaw):
             f.write(f"{t['x'] * 100:.0f},{t['z'] * 100:.0f},{z * 100:.0f},{t['species']},{t['scale']:.3f},{t['hue']:.3f},{a:.0f}\n")
+
+    # roadside rocks and shrubs, placed like trees (TreeField, same columns)
+    half = meta["half"]
+    water_lvl = bilinear(np.nan_to_num(grid(ex / "water.f32", meta["na"]), nan=-1e9), -half, meta["a_step"], xs, xs)
+    props = roadside_props(road, h, xs, road_dist, weights, water_lvl, zip(trees["x"], trees["z"]),
+                           meta["road_half_width"], seed)
+    del water_lvl
+    with open(out / "props.csv", "w") as f:
+        f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")
+        for x, z, y, kind, k, a in props:
+            f.write(f"{x * 100:.0f},{z * 100:.0f},{y * 100:.0f},{kind},{k:.3f},0,{a:.0f}\n")
+    counts = {}
+    for p in props:
+        k = p[3].rstrip("0123456789")
+        counts[k] = counts.get(k, 0) + 1
+    print(f"roadside props: {counts}")
 
     # water: vertices in cm, Unreal axes; triangles reversed, since swapping y and z flips the winding
     wv = np.fromfile(ex / "water_verts.f32", dtype="<f4").reshape(-1, 3)
@@ -545,7 +698,7 @@ def main():
         "road": "road.csv", "road_mesh": ["road_verts.f32", "road_tris.i32", "road_uvs.f32"],
         "road_shoulder_m": ROAD_SHOULDER,
         "grass_clumps": {k: [f"grass_{k}_verts.f32", f"grass_{k}_tris.i32", f"grass_{k}_uvs.f32"] for k in GRASS_KINDS}, "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
-        "trees": "trees.csv", "tree_count": int(len(trees)),
+        "trees": "trees.csv", "tree_count": int(len(trees)), "props": "props.csv",
         "water_verts": "water_verts.f32", "water_tris": "water_tris.i32",
         "sun_pitch": meta["sun_pitch"], "sun_yaw": meta["sun_yaw"],
         "sun_dir_unreal": [meta["sun_dir"][0], meta["sun_dir"][2], meta["sun_dir"][1]],

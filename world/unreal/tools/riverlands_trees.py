@@ -41,6 +41,8 @@ MODELS = {
     "Spruce_B": ("conifer", "PVE_Preset_Spruce_02", 42),
     "Twisted_A": ("shrub", "PVE_Preset_Leaf_Tree_04", 51),
     "Twisted_B": ("shrub", None, 52),
+    "Shrub_A": ("shrub", None, 61),   # roadside bushes (riverlands_build.py PROPS), scaled down
+    "Shrub_B": ("shrub", "PVE_Preset_Leaf_Tree_02", 62),
 }
 # grower parameters per model, on top of the preset ("a.b": value, struct paths in GrowerParams).
 # The grower's randomness comes from GrowerParams.RandomSeed (the node's own PCG seed isn't
