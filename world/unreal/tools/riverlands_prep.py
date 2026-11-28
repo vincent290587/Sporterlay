@@ -238,34 +238,38 @@ def add_relief(h, xs, dw, road_d, seed):
 
 def carve_road(h, xs, road, half_width):
     """Lays the ground just under the road surface at 1 m, blending back by 7 m out.
-    Bridges are skipped, so rivers stay open under them."""
+    Bridges are skipped, so rivers stay open under them. The distance returned counts bridges
+    too: it's what keeps grass (and the verge) off the road, and the banks under a bridge deck
+    grew tall wet grass straight through it."""
     reach = half_width + 7.0
     r = int(math.ceil(reach / CORE_STEP)) + 1
     x0 = xs[0]
     best_d = np.full(h.shape, 1e9)
+    any_d = np.full(h.shape, 1e9)
     best_h = np.zeros(h.shape)
     pts = road
     # resample to 1 m so the stamps overlap without gaps
     seg = np.roll(pts, -1, axis=0) - pts
     dense = []
     for p, s in zip(pts, seg):
-        if p[3] > 0:
-            continue
         for k in range(2):
-            dense.append(p[:3] + s[:3] * (k / 2.0))
-    for x, y, z in dense:
+            dense.append((*(p[:3] + s[:3] * (k / 2.0)), p[3] > 0))
+    for x, y, z, bridge in dense:
         ci, cj = int(round((x - x0) / CORE_STEP)), int(round((z - x0) / CORE_STEP))
         i0, i1 = max(ci - r, 0), min(ci + r + 1, h.shape[1])
         j0, j1 = max(cj - r, 0), min(cj + r + 1, h.shape[0])
         dx = xs[i0:i1][None, :] - x
         dz = xs[j0:j1][:, None] - z
         d = np.sqrt(dx * dx + dz * dz)
+        np.minimum(any_d[j0:j1, i0:i1], d, out=any_d[j0:j1, i0:i1])
+        if bridge:
+            continue
         win = best_d[j0:j1, i0:i1]
         closer = d < win
         win[closer] = d[closer]
         best_h[j0:j1, i0:i1][closer] = y
     t = smoothstep(half_width + 0.6, reach, best_d)
-    return h * t + (best_h - ROAD_SURFACE) * (1 - t), best_d
+    return h * t + (best_h - ROAD_SURFACE) * (1 - t), any_d
 
 
 def layers(xs, meta, ex, h, road_dist, seed):

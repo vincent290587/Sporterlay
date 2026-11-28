@@ -126,9 +126,10 @@ CLUMP_SUBSURFACE = 1.2               # light through the blades, x the blade col
 GRASS_TRANSLUCENCY = {"Translucency Tint": (0.33, 0.50, 0.30),
                       "Translucency Controls": (1.0, 5.0, 0.6),
                       "Translucency Controls Leaves": (1.0, 5.0, 0.6)}
-CLUMP_TIPS = {"short": ((0.20, 0.17, 0.05), (0.12, 0.16, 0.04)),
-              "average": ((0.13, 0.21, 0.04), (0.26, 0.22, 0.07)),
-              "tall": ((0.10, 0.18, 0.04), (0.30, 0.20, 0.07))}
+# (the dry tips were orange-olive beside the Megascans' yellow-green: kept nearer green)
+CLUMP_TIPS = {"short": ((0.18, 0.18, 0.05), (0.12, 0.17, 0.04)),
+              "average": ((0.13, 0.21, 0.04), (0.22, 0.22, 0.06)),
+              "tall": ((0.11, 0.19, 0.04), (0.24, 0.21, 0.06))}
 
 
 def load(path):
