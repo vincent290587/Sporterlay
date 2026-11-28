@@ -142,7 +142,8 @@ void ARiderPawn::CommandLineTick(float DeltaSeconds)
 		}
 		else if (ShotState >= 1 && ++ShotState > 5)   // a few frames for the capture to land
 		{
-			UE_LOG(LogTemp, Display, TEXT("Screenshot saved to %s at %.0f m"), *ShotPath, Odometer / 100.0f);
+			UE_LOG(LogTemp, Display, TEXT("Screenshot saved to %s at %.0f m along the route (%.0f m ridden)"),
+				*ShotPath, Distance / 100.0f, Odometer / 100.0f);
 			FPlatformMisc::RequestExit(false);
 		}
 	}

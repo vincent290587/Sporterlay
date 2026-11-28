@@ -285,6 +285,15 @@ def clump_material(path, tip_a, tip_b):
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(scalar(m, 0.85, -700, 300), "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(scalar(m, 0.0, -700, 400), "", unreal.MaterialProperty.MP_SPECULAR)
+    # the blades' normals all point up (lit like the ground under them); a two-sided material
+    # flips the normal on back faces, which pointed it down and drew the far side of every
+    # blade black, so the sign is multiplied back in
+    up = node(m, unreal.MaterialExpressionConstant3Vector, -1000, 850, constant=unreal.LinearColor(0, 0, 1, 1))
+    sign = node(m, unreal.MaterialExpressionTwoSidedSign, -1000, 950)
+    unflip = node(m, unreal.MaterialExpressionMultiply, -700, 900)
+    wire(m, up, unflip, "A")
+    wire(m, sign, unflip, "B")
+    mel.connect_material_property(unflip, "", unreal.MaterialProperty.MP_NORMAL)
     wind = node(m, unreal.MaterialExpressionMaterialFunctionCall, -700, 600)
     wind.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions01/WindFunctions/SimpleGrassWind"))
     wire(m, scalar(m, 0.35, -1000, 550), wind, "WindIntensity")

@@ -250,7 +250,12 @@ def layers(xs, meta, ex, h, road_dist, seed):
 
     canopy = np.clip(m("canopy_broad") + m("canopy_conifer"), 0, 1)
     forest = np.clip(canopy * 1.2, 0, 1) * inside
-    heath = m("heath") * inside
+    # a verge of short heath grass between the road's dirt and the meadow, so the tall grass
+    # doesn't stand up as a wall at the shoulder; its outer edge wanders by a couple of metres
+    hw = meta["road_half_width"]
+    ragged = fbm(xs, xs, 7.0, 2, seed + 1200)
+    verge = 0.85 * (1 - smoothstep(hw + 2.0, hw + 4.5 + 1.5 * ragged, road_dist))
+    heath = np.maximum(m("heath"), verge) * inside
     water_lvl = bilinear(np.nan_to_num(grid(ex / "water.f32", meta["na"]), nan=-1e9), -half, a_step, xs, xs)
     dw = m("dw")
     mud = (1 - smoothstep(0.3, 1.8, h - np.maximum(water_lvl, -1e8))) * (1 - smoothstep(6.0, 22.0, dw))
