@@ -11,3 +11,4 @@ Makefile
 CMakeLists.txt
 *.pro
 *.kdev4
+Generated/

@@ -9,6 +9,7 @@ extends Node3D
 ##   --at=1200      start this many metres along the road
 ##   --shot=path.png [--frames=90]  save a screenshot and quit
 ##   --map=path.png  save a top-down biome map (worlds that have one)
+##   --export=dir    write the generated data to dir and quit (riverlands; for world/unreal)
 ##   --bench=60     ride for that many seconds with vsync off, print the frame rate, quit
 ##   --size=1920x1080  open in a window of that size
 ##   --cam=x,y,z,tx,ty,tz  fixed camera at x,y,z looking at tx,ty,tz (model checks)
@@ -122,6 +123,9 @@ func _load_world(at: float) -> void:
 	rider.advance(0.0, 0.0)
 	if world.has_method("attach"):
 		world.attach(rider)   # streamed worlds build around the rider
+	if args.has("export") and world.has_method("export_data"):
+		world.export_data(ProjectSettings.globalize_path(args.export) if args.export.begins_with("res://") else args.export)
+		get_tree().quit()
 
 
 func _process(delta: float) -> void:

@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Turns a Godot Riverlands export into what Unreal imports.
+
+    python3 world/unreal/tools/riverlands_prep.py --seed 7          # runs the Godot export too
+    python3 world/unreal/tools/riverlands_prep.py --export DIR      # from an existing export
+
+The land is generated once, by the Godot world (`--export=DIR`, see
+world/godot/docs/riverlands-generation.md); this only resamples it for Unreal:
+
+- core landscape: 4033 x 4033 vertices at 1 m (+-2016 m), the 5 m Godot heights upsampled
+  (Catmull-Rom) plus a little fine relief, the road carved again at 1 m; outside the
+  basin (past +-1800 m) it's Godot's base land (the mountains);
+- far landscape: 4033 x 4033 at 5 m (+-10080 m) for the horizon, sunk under the core;
+- paint layers for the core (8-bit weights that sum to 255): Grass, Forest, Heath, Wet,
+  Rock, Scree, Dirt, Snow;
+- road, trees and water in Unreal coordinates.
+
+Coordinates: Godot (x, y up, z) -> Unreal (X = x, Y = z, Z = y), metres -> cm. Godot's
+x, z, y is a left-handed triple like Unreal's X, Y, Z, so nothing is mirrored. A heightmap
+row is Y, a column X, both from the negative end.
+
+Output: world/unreal/SporterlayWorld/Generated/riverlands-<seed>/ (git-ignored), with
+landscape.json describing sizes, scales and locations for the Unreal build script.
+Needs only numpy.
+"""
+
+import argparse
+import json
+import math
+import struct
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+GODOT_PROJECT = REPO / "world" / "godot"
+GENERATED = REPO / "world" / "unreal" / "SporterlayWorld" / "Generated"
+
+CORE_N = 4033          # vertices: 32 x 32 components of 2 x 2 sections of 63 quads (Unreal's table)
+CORE_STEP = 1.0        # m
+FAR_N = 4033
+FAR_STEP = 5.0
+FAR_SINK = 25.0        # m the far landscape drops under the core, so the core is what you see
+LAYERS = ["Grass", "Forest", "Heath", "Wet", "Rock", "Scree", "Dirt", "Snow"]
+ROAD_SURFACE = 0.08    # m the ground sits under the road surface
+SNOW = 600.0
+
+
+# --- small helpers ------------------------------------------------------------
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def png(path, a, bits):
+    """Grayscale PNG, 8 or 16 bits, without Pillow."""
+    h, w = a.shape
+    if bits == 16:
+        rows = a.astype(">u2").tobytes()
+        stride = w * 2
+    else:
+        rows = a.astype(np.uint8).tobytes()
+        stride = w
+    raw = b"".join(b"\x00" + rows[y * stride:(y + 1) * stride] for y in range(h))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, bits, 0, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(raw, 6)))
+        f.write(chunk(b"IEND", b""))
+
+
+def grid(path, n):
+    return np.fromfile(path, dtype="<f4").reshape(n, n).astype(np.float64)
+
+
+def bilinear(a, x0, step, xs, ys, points=False):
+    """Sample grid `a` (origin x0, spacing step, square). By default xs (cols) and ys (rows)
+    are the axes of a full grid; with points=True they're paired coordinates."""
+    n = a.shape[0]
+    fx = np.clip((xs - x0) / step, 0.0, n - 1.001)
+    fy = np.clip((ys - x0) / step, 0.0, n - 1.001)
+    i, j = fx.astype(int), fy.astype(int)
+    tx, ty = fx - i, fy - j
+    if not points:   # separable: a full grid
+        i, j, tx, ty = i[None, :], j[:, None], tx[None, :], ty[:, None]
+    return ((a[j, i] * (1 - tx) + a[j, i + 1] * tx) * (1 - ty)
+            + (a[j + 1, i] * (1 - tx) + a[j + 1, i + 1] * tx) * ty)
+
+
+def cubic_weights(t):
+    """Catmull-Rom weights for the 4 samples around t (0..1)."""
+    t2, t3 = t * t, t * t * t
+    return np.stack([-0.5 * t3 + t2 - 0.5 * t,
+                     1.5 * t3 - 2.5 * t2 + 1.0,
+                     -1.5 * t3 + 2.0 * t2 + 0.5 * t,
+                     0.5 * t3 - 0.5 * t2])
+
+
+def cubic_axis(a, x0, step, xs, axis):
+    """Resample `a` along one axis at coordinates xs (Catmull-Rom, clamped at the ends)."""
+    n = a.shape[axis]
+    f = np.clip((xs - x0) / step, 0.0, n - 1.0)
+    i = np.minimum(f.astype(int), n - 2)
+    w = cubic_weights(f - i)
+    out = 0.0
+    for k in range(4):
+        idx = np.clip(i + k - 1, 0, n - 1)
+        part = np.take(a, idx, axis=axis)
+        wk = w[k][:, None] if axis == 0 else w[k][None, :]
+        out = out + part * wk
+    return out
+
+
+def cubic2d(a, x0, step, xs):
+    """Catmull-Rom resample of a square grid onto the full grid xs x xs."""
+    return cubic_axis(cubic_axis(a, x0, step, xs, 1), x0, step, xs, 0)
+
+
+def value_noise(xs, ys, cell, seed):
+    """Smooth value noise on a full grid (xs cols, ys rows), -1..1."""
+    rng = np.random.default_rng(seed)
+    gx = int(math.ceil((xs[-1] - xs[0]) / cell)) + 3
+    gy = int(math.ceil((ys[-1] - ys[0]) / cell)) + 3
+    lattice = rng.uniform(-1.0, 1.0, (gy, gx))
+    return bilinear_smooth(lattice, xs, ys, xs[0] - cell, ys[0] - cell, cell)
+
+
+def bilinear_smooth(lat, xs, ys, ox, oy, cell):
+    fx = (xs - ox) / cell
+    fy = (ys - oy) / cell
+    i, j = fx.astype(int), fy.astype(int)
+    tx, ty = fx - i, fy - j
+    tx = tx * tx * (3 - 2 * tx)
+    ty = ty * ty * (3 - 2 * ty)
+    i, j, tx, ty = i[None, :], j[:, None], tx[None, :], ty[:, None]
+    return ((lat[j, i] * (1 - tx) + lat[j, i + 1] * tx) * (1 - ty)
+            + (lat[j + 1, i] * (1 - tx) + lat[j + 1, i + 1] * tx) * ty)
+
+
+def fbm(xs, ys, cell, octaves, seed):
+    out, amp, total = 0.0, 1.0, 0.0
+    for o in range(octaves):
+        out = out + amp * value_noise(xs, ys, cell / (2 ** o), seed + o)
+        total += amp
+        amp *= 0.5
+    return out / total
+
+
+def to_u16(h, zmin, zmax):
+    return np.clip(np.round((h - zmin) / (zmax - zmin) * 65535.0), 0, 65535).astype(np.uint16)
+
+
+# --- steps --------------------------------------------------------------------
+
+def run_export(seed, out):
+    cmd = ["godot", "--headless", "--path", str(GODOT_PROJECT), "--",
+           "--world=riverlands", f"--seed={seed}", f"--export={out}"]
+    print("running", " ".join(cmd))
+    subprocess.run(cmd, check=True)
+
+
+def gaussian(a, sigma):
+    """Separable Gaussian blur in cells, edges clamped."""
+    r = int(math.ceil(3 * sigma))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    p = np.pad(a, r, mode="edge")
+    p = sum(k[i] * p[:, i:i + a.shape[1]] for i in range(2 * r + 1))
+    return sum(k[i] * p[i:i + a.shape[0], :] for i in range(2 * r + 1))
+
+
+def soften(h5, water):
+    """Godot cuts river beds and banks per 5 m cell, which at 1 m shows as square steps.
+    A light blur rounds them; beds are then pushed back under their water."""
+    out = gaussian(h5, 0.8)
+    wet = ~np.isnan(water)
+    out[wet] = np.minimum(out[wet], water[wet] - 0.5)
+    return out
+
+
+def core_heights(ex, meta, far, xs):
+    """1 m heights over the core: Godot's 5 m heights inside the basin, base land outside."""
+    half, step, n = meta["half"], meta["step"], meta["n"]
+    h5 = soften(grid(ex / "heights.f32", n), grid(ex / "water.f32", n))
+    inner = cubic2d(h5, -half, step, xs)
+    outer = cubic2d(far, -meta["far"], meta["far_step"], xs)
+    edge = np.maximum(np.abs(xs)[None, :], np.abs(xs)[:, None])
+    t = smoothstep(half - 30.0, half, edge)   # Godot's heights already fade to the base land here
+    return inner * (1 - t) + outer * t
+
+
+def add_relief(h, xs, dw, road_d, seed):
+    """Fine relief under 5 m that the Godot grid can't hold, kept off the road and the water."""
+    keep = smoothstep(6.0, 20.0, road_d) * smoothstep(4.0, 16.0, dw)
+    relief = fbm(xs, xs, 24.0, 4, seed + 900) * 0.45 + fbm(xs, xs, 6.0, 2, seed + 950) * 0.08
+    return h + relief * keep
+
+
+def carve_road(h, xs, road, half_width):
+    """Lays the ground just under the road surface at 1 m, blending back by 7 m out.
+    Bridges are skipped, so rivers stay open under them."""
+    reach = half_width + 7.0
+    r = int(math.ceil(reach / CORE_STEP)) + 1
+    x0 = xs[0]
+    best_d = np.full(h.shape, 1e9)
+    best_h = np.zeros(h.shape)
+    pts = road
+    # resample to 1 m so the stamps overlap without gaps
+    seg = np.roll(pts, -1, axis=0) - pts
+    dense = []
+    for p, s in zip(pts, seg):
+        if p[3] > 0:
+            continue
+        for k in range(2):
+            dense.append(p[:3] + s[:3] * (k / 2.0))
+    for x, y, z in dense:
+        ci, cj = int(round((x - x0) / CORE_STEP)), int(round((z - x0) / CORE_STEP))
+        i0, i1 = max(ci - r, 0), min(ci + r + 1, h.shape[1])
+        j0, j1 = max(cj - r, 0), min(cj + r + 1, h.shape[0])
+        dx = xs[i0:i1][None, :] - x
+        dz = xs[j0:j1][:, None] - z
+        d = np.sqrt(dx * dx + dz * dz)
+        win = best_d[j0:j1, i0:i1]
+        closer = d < win
+        win[closer] = d[closer]
+        best_h[j0:j1, i0:i1][closer] = y
+    t = smoothstep(half_width + 0.6, reach, best_d)
+    return h * t + (best_h - ROAD_SURFACE) * (1 - t), best_d
+
+
+def layers(xs, meta, ex, h, road_dist, seed):
+    """Paint-layer weights (0..1, summing to 1) on the core grid."""
+    half, a_step = meta["half"], meta["a_step"]
+    m = lambda name: bilinear(grid(ex / "maps" / f"{name}.f32", meta["na"]), -half, a_step, xs, xs)
+    gy, gx = np.gradient(h, CORE_STEP)
+    ny = 1.0 / np.sqrt(1.0 + gx * gx + gy * gy)
+    inside = 1.0 - smoothstep(half - 120.0, half - 20.0,
+                              np.maximum(np.abs(xs)[None, :], np.abs(xs)[:, None]))
+    patch = fbm(xs, xs, 40.0, 3, seed + 1000)
+
+    canopy = np.clip(m("canopy_broad") + m("canopy_conifer"), 0, 1)
+    forest = np.clip(canopy * 1.2, 0, 1) * inside
+    heath = m("heath") * inside
+    water_lvl = bilinear(np.nan_to_num(grid(ex / "water.f32", meta["na"]), nan=-1e9), -half, a_step, xs, xs)
+    dw = m("dw")
+    mud = (1 - smoothstep(0.3, 1.8, h - np.maximum(water_lvl, -1e8))) * (1 - smoothstep(6.0, 22.0, dw))
+    wet = np.clip(np.maximum(m("wet") * 0.8, mud), 0, 1) * inside
+    rock = np.clip(np.maximum(1 - smoothstep(0.66, 0.82, ny), m("alpine") * 0.7) + 0.15 * patch * (1 - ny) * 4, 0, 1)
+    scree = np.clip(m("scree") * 1.2, 0, 1) * inside
+    dirt = 1 - smoothstep(meta["road_half_width"] + 0.4, meta["road_half_width"] + 2.2 + 0.8 * patch, road_dist)
+    snow = smoothstep(SNOW - 40.0, SNOW + 20.0, h + 60.0 * patch) * smoothstep(0.55, 0.72, ny)
+
+    # each layer covers what's below it in this order: later wins
+    order = [("Forest", forest), ("Heath", heath), ("Wet", wet), ("Scree", scree),
+             ("Rock", rock), ("Snow", snow), ("Dirt", dirt)]
+    w = {"Grass": np.ones(h.shape)}
+    for name, a in order:
+        a = np.clip(a, 0, 1)
+        for k in w:
+            w[k] = w[k] * (1 - a)
+        w[name] = a
+    return w
+
+
+def to_u8_weights(w):
+    """Quantise to bytes that sum to exactly 255 per pixel (the rounding error goes to Grass)."""
+    out = {k: np.round(v * 255.0).astype(np.int32) for k, v in w.items()}
+    rest = 255 - sum(v for k, v in out.items() if k != "Grass")
+    out["Grass"] = np.clip(rest, 0, 255)
+    over = sum(out.values()) - 255
+    if np.any(over > 0):   # rounding pushed past 255 with Grass at 0: take it off the largest
+        big = max((k for k in out if k != "Grass"), key=lambda k: out[k].sum())
+        out[big] = np.clip(out[big] - np.maximum(over, 0), 0, 255)
+    return {k: v.astype(np.uint8) for k, v in out.items()}
+
+
+def sample_core(h, xs, x, z):
+    return bilinear(h, xs[0], CORE_STEP, np.asarray(x), np.asarray(z), points=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--export", type=Path, help="an existing Godot export (default: run it)")
+    ap.add_argument("--out", type=Path)
+    args = ap.parse_args()
+
+    out = args.out or GENERATED / f"riverlands-{args.seed}"
+    ex = args.export or out / "godot"
+    if not args.export:
+        run_export(args.seed, ex)
+    meta = json.loads((ex / "meta.json").read_text())
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "layers").mkdir(exist_ok=True)
+    seed = meta["seed"]
+
+    far = grid(ex / "far.f32", meta["far_n"])
+    core_half = (CORE_N - 1) * CORE_STEP / 2.0
+    xs = np.linspace(-core_half, core_half, CORE_N)
+    print("core heights")
+    h = core_heights(ex, meta, far, xs)
+    road = np.loadtxt(ex / "road.csv", delimiter=",", skiprows=1)
+    dw = bilinear(grid(ex / "maps" / "dw.f32", meta["na"]), -meta["half"], meta["a_step"], xs, xs)
+    road_d = bilinear(grid(ex / "maps" / "road_d.f32", meta["n"]), -meta["half"], meta["step"], xs, xs)
+    h = add_relief(h, xs, dw, road_d, seed)
+    print("road")
+    h, road_dist = carve_road(h, xs, road, meta["road_half_width"])
+
+    print("far land")
+    far_half = (FAR_N - 1) * FAR_STEP / 2.0
+    fxs = np.linspace(-far_half, far_half, FAR_N)
+    hf = cubic2d(far, -meta["far"], meta["far_step"], fxs)
+    fedge = np.maximum(np.abs(fxs)[None, :], np.abs(fxs)[:, None])
+    hf -= FAR_SINK * (1 - smoothstep(core_half - 8.0, core_half - 1.0, fedge))
+
+    # one height range for both, so their Z scales match
+    zmin = math.floor(min(h.min(), hf.min()) - 5.0)
+    zmax = math.ceil(max(h.max(), hf.max()) + 5.0)
+    png(out / "core_height.png", to_u16(h, zmin, zmax), 16)
+    png(out / "far_height.png", to_u16(hf, zmin, zmax), 16)
+
+    print("paint layers")
+    w8 = to_u8_weights(layers(xs, meta, ex, h, road_dist, seed))
+    for name in LAYERS:
+        png(out / "layers" / f"{name}.png", w8[name], 8)
+
+    # road (cm, Unreal axes), surface heights from Godot; bridge flag kept
+    with open(out / "road.csv", "w") as f:
+        f.write("X,Y,Z,Bridge\n")
+        for x, y, z, b in road:
+            f.write(f"{x * 100:.1f},{z * 100:.1f},{y * 100:.1f},{int(b)}\n")
+
+    # trees on the final 1 m ground
+    trees = np.genfromtxt(ex / "trees.csv", delimiter=",", names=True, dtype=None, encoding="utf-8")
+    tz = sample_core(h, xs, trees["x"], trees["z"])
+    rng = np.random.default_rng(seed + 1100)
+    yaw = rng.uniform(0, 360, len(trees))
+    with open(out / "trees.csv", "w") as f:
+        f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")
+        for t, z, a in zip(trees, tz, yaw):
+            f.write(f"{t['x'] * 100:.0f},{t['z'] * 100:.0f},{z * 100:.0f},{t['species']},{t['scale']:.3f},{t['hue']:.3f},{a:.0f}\n")
+
+    # water: vertices in cm, Unreal axes; triangles reversed, since swapping y and z flips the winding
+    wv = np.fromfile(ex / "water_verts.f32", dtype="<f4").reshape(-1, 3)
+    wt = np.fromfile(ex / "water_tris.i32", dtype="<i4").reshape(-1, 3)
+    (np.stack([wv[:, 0], wv[:, 2], wv[:, 1]], axis=1) * 100.0).astype("<f4").tofile(out / "water_verts.f32")
+    wt[:, ::-1].astype("<i4").tofile(out / "water_tris.i32")
+
+    # Unreal landscape scale: X/Y in cm per quad; Z so that 65535 spans zmin..zmax
+    # (a Z scale of 100 covers 512 m: -256..+256 m around the actor)
+    zscale = (zmax - zmin) / 512.0 * 100.0
+    zloc = (zmin + zmax) / 2.0 * 100.0
+    info = {
+        "seed": seed,
+        "height_min_m": zmin, "height_max_m": zmax,
+        "core": {"file": "core_height.png", "size": CORE_N, "step_m": CORE_STEP,
+                 "location_cm": [-core_half * 100, -core_half * 100, zloc],
+                 "scale": [CORE_STEP * 100, CORE_STEP * 100, zscale],
+                 "sections_per_component": 2, "quads_per_section": 63},
+        "far": {"file": "far_height.png", "size": FAR_N, "step_m": FAR_STEP,
+                "location_cm": [-far_half * 100, -far_half * 100, zloc],
+                "scale": [FAR_STEP * 100, FAR_STEP * 100, zscale],
+                "sections_per_component": 2, "quads_per_section": 63},
+        "layers": LAYERS,
+        "road": "road.csv", "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
+        "trees": "trees.csv", "tree_count": int(len(trees)),
+        "water_verts": "water_verts.f32", "water_tris": "water_tris.i32",
+        "sun_pitch": meta["sun_pitch"], "sun_yaw": meta["sun_yaw"],
+        "sun_dir_unreal": [meta["sun_dir"][0], meta["sun_dir"][2], meta["sun_dir"][1]],
+    }
+    (out / "landscape.json").write_text(json.dumps(info, indent=2))
+
+    # top-down check picture of the paint layers (same colours as a rough map)
+    colours = {"Grass": (120, 150, 70), "Forest": (70, 60, 35), "Heath": (165, 140, 85), "Wet": (85, 110, 60),
+               "Rock": (130, 125, 118), "Scree": (150, 140, 125), "Dirt": (150, 120, 85), "Snow": (240, 242, 248)}
+    pic = sum(w8[k][..., None].astype(np.float64) * np.array(colours[k]) for k in LAYERS) / 255.0
+    water_px = ~np.isnan(bilinear(grid(ex / "water.f32", meta["na"]), -meta["half"], meta["a_step"], xs, xs))
+    pic[water_px] = (50, 110, 200)
+    shade = np.clip(1.0 + np.gradient(h, axis=1) * 0.6 - np.gradient(h, axis=0) * 0.3, 0.6, 1.3)
+    pic = np.clip(pic * shade[..., None], 0, 255)[::4, ::4].astype(np.uint8)
+    write_rgb(out / "preview.png", pic)
+    print(f"wrote {out}  (heights {zmin}..{zmax} m, {len(trees)} trees, Z scale {zscale:.2f})")
+
+
+def write_rgb(path, rgb):
+    h, w, _ = rgb.shape
+    raw = b"".join(b"\x00" + rgb[y].tobytes() for y in range(h))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(raw, 6)))
+        f.write(chunk(b"IEND", b""))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
