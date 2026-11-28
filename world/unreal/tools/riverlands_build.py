@@ -102,6 +102,7 @@ ROCK_DRIFT_M = 350.0
 
 # grass on the landscape, spawned around the camera from the paint layers
 PLANTS = "/Game/Fab/Megascans/Plants"
+M3D = "/Game/Fab/Megascans/3D"
 GRASS = {
     # layer: [(mesh, variants, density per 10 m², scale range, end cull m)]; a mesh of "clump:<kind>"
     # is a stylized clump made by riverlands_prep.py: cheap, it fills the land out to the cull
@@ -112,19 +113,27 @@ GRASS = {
               ("clump:tall", "", 120, (0.8, 1.2), 120),
               # flowers dotted through the meadow
               ("Field_Poppy_vmcobd0ja/Medium/vmcobd0ja_tier_2/StaticMeshes/SM_vmcobd0ja", "ABCDEFGH", 6, (0.8, 1.2), 45),
-              ("White_Windflower_sktlN/Medium/sktlN_tier_2/StaticMeshes/SM_sktlN", "ABCDE", 4, (0.6, 1.0), 45)],
+              ("White_Windflower_sktlN/Medium/sktlN_tier_2/StaticMeshes/SM_sktlN", "ABCDE", 4, (0.6, 1.0), 45),
+              # the low-poly pack's cards, a cheap mid layer (a cut-out material: lowpoly_grass_material)
+              ("/Game/Fab/Grass__pack_of_9_vars__lowpoly__game_ready_/grass", [""], 60, (0.7, 1.1), 60)],
     "Heath": [("Grass_Clumps_rbojr/Medium/rbojr_tier_2/StaticMeshes/SM_rbojr", "ABC", 120, (0.7, 1.0), 35),
               ("clump:short", "", 900, (0.8, 1.3), 110),
               ("Native_Violet_ultkcfeja/Medium/ultkcfeja_tier_2/StaticMeshes/SM_ultkcfeja", "ABCDEFGH", 8, (0.8, 1.2), 30),
-              ("Field_Poppy_vmcobd0ja/Medium/vmcobd0ja_tier_2/StaticMeshes/SM_vmcobd0ja", "ABCDEFGH", 3, (0.7, 1.0), 45)],
+              ("Field_Poppy_vmcobd0ja/Medium/vmcobd0ja_tier_2/StaticMeshes/SM_vmcobd0ja", "ABCDEFGH", 3, (0.7, 1.0), 45),
+              ("Nasturtium_rijwE/Medium/rijwE_tier_2/StaticMeshes/SM_rijwE", "ABC", 3, (0.6, 0.9), 35)],
     "Wet": [("Wild_Grass_vlkhcbxia/Medium/vlkhcbxia_tier_2/StaticMeshes/SM_vlkhcbxia", "ABCDEFGH", 200, (0.9, 1.3), 35),
-            ("clump:tall", "", 700, (0.8, 1.3), 110)],
+            ("clump:tall", "", 700, (0.8, 1.3), 110),
+            ("Zamia_Palm_ulrtcjsia/Medium/ulrtcjsia_tier_2/StaticMeshes/SM_ulrtcjsia", "ABCDE", 3, (0.8, 1.3), 40)],
     "Forest": [("Grass_Clumps_qmBr2/Medium/qmBr2_tier_2/StaticMeshes/SM_qmBr2", "ABC", 40, (0.7, 1.0), 35),
                ("clump:short", "", 150, (0.7, 1.1), 80),
                # forest floor: ferns and lingonberry under the trees
                ("Fern_rmAsg/Medium/rmAsg_tier_2/StaticMeshes/SM_rmAsg", "ABCDEF", 30, (0.7, 1.2), 50),
                ("Beech_Fern_vmkpdbeia/Medium/vmkpdbeia_tier_2/StaticMeshes/SM_vmkpdbeia", "ABCDEFGH", 25, (0.8, 1.2), 40),
-               ("Lingonberry_wjhjahlqx/Medium/wjhjahlqx_tier_2/StaticMeshes/SM_wjhjahlqx", "ABCDEFGH", 10, (0.8, 1.2), 25)],
+               ("Lingonberry_wjhjahlqx/Medium/wjhjahlqx_tier_2/StaticMeshes/SM_wjhjahlqx", "ABCDEFGH", 10, (0.8, 1.2), 25),
+               # mushrooms: only seen up close
+               (f"{M3D}/Bolete_Mushrooms_pdvcB/Medium/pdvcB_tier_2/StaticMeshes/pdvcB_LOD0_TIER2_00", "01234", 6, (0.8, 1.4), 15),
+               (f"{M3D}/Forest_American_Wild_Mushroom_Set_01_zltidbd/Medium/SM_zltidbd_tier_2/StaticMeshes/zltidbd_LOD2_TIER2_",
+                [f"{i:03d}" for i in range(12)], 6, (1.0, 1.8), 15)],
 }
 # stylized grass colours (linear): root, and two tip colours each clump picks between
 CLUMP_ROOT = (0.06, 0.08, 0.025)   # 0.035 went near black in shade
@@ -201,6 +210,34 @@ def layer_blend(m, layers, x, y):
     return b
 
 
+GRASS_025 = "/Game/Fab/025_Grass【Material___SeamlessTexture___Instance___Blueprint】/Mat_025_grass/Textures/025_basecolor_1k"
+GRASS_025_SHARE = 0.45     # how much of the meadow the second grass scan covers, in patches
+GRASS_PATCH_M = 60.0
+
+
+def grass_patches(m, colour, uv, x, y):
+    """The meadow in patches of a second grass scan (025 Grass), so one scan's tiling and tone
+    don't run on for kilometres."""
+    tex = load(GRASS_025)
+    if not tex:
+        return colour
+    t = tex_sample(m, tex, "colour", uv, x - 300, y + 650)
+    n = node(m, unreal.MaterialExpressionNoise, x - 300, y + 800, scale=1.0 / (GRASS_PATCH_M * 100.0),
+             levels=3, output_min=0.0, output_max=1.0)
+    # a soft-edged threshold: 1 where the noise is high, patches covering ~GRASS_025_SHARE
+    sub = node(m, unreal.MaterialExpressionSubtract, x - 150, y + 800, const_b=1.0 - GRASS_025_SHARE - 0.1)
+    wire(m, n, sub, "A")
+    k = node(m, unreal.MaterialExpressionMultiply, x - 75, y + 800, const_b=5.0)
+    wire(m, sub, k, "A")
+    a = node(m, unreal.MaterialExpressionSaturate, x, y + 800)
+    wire(m, k, a)
+    out = node(m, unreal.MaterialExpressionLinearInterpolate, x, y + 600)
+    wire(m, colour, out, "A")
+    wire(m, t, out, "B", "RGB")
+    wire(m, a, out, "Alpha")
+    return out
+
+
 def rock_tint(m, colour, x, y):
     """colour x a world-space noise lerp from ROCK_COOL to ROCK_WARM, also varying brightness."""
     n = node(m, unreal.MaterialExpressionNoise, x - 300, y + 300, scale=1.0 / (ROCK_DRIFT_M * 100.0),
@@ -252,6 +289,8 @@ def megascans_ground(path, layers, grass_types):
         mel.connect_material_expressions(far_t, "", mix, "Alpha")
         if name == "Rock":
             mix = rock_tint(m, mix, -1250, y)
+        if name == "Grass":
+            mix = grass_patches(m, mix, uv, -1250, y)
         mel.connect_material_expressions(mix, "", colour, f"Layer {name}")
         nt = tex_sample(m, n, "normal", uv, -1100, y)
         mel.connect_material_expressions(nt, "RGB", normal, f"Layer {name}")
@@ -366,6 +405,39 @@ def clump_meshes(info):
 MATCHED = {}
 
 
+LOWPOLY_GRASS = "/Game/Fab/Grass__pack_of_9_vars__lowpoly__game_ready_/grass"
+LOWPOLY_DIR = "/Game/Fab/Grass__pack_of_9_vars__lowpoly__game_ready_"
+
+
+def lowpoly_grass_material():
+    """The low-poly grass pack's cards came in on an opaque FBX material (solid quads): a
+    two-sided foliage material cut out by the pack's alpha atlas, lit like the other grasses."""
+    path = f"{MATS}/Grass/M_LowpolyGrass"
+    if path in MATCHED:
+        return MATCHED[path]
+    m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("two_sided", True)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    m.set_editor_property("used_with_instanced_static_meshes", True)
+    tc = node(m, unreal.MaterialExpressionTextureCoordinate, -900, 0)
+    albedo = node(m, unreal.MaterialExpressionTextureSample, -600, -100, texture=load(f"{LOWPOLY_DIR}/Grass_atlas_albedo"))
+    alpha = node(m, unreal.MaterialExpressionTextureSample, -600, 200, texture=load(f"{LOWPOLY_DIR}/Grass_atlas_alpha"))
+    wire(m, tc, albedo, "UVs")
+    wire(m, tc, alpha, "UVs")
+    mel.connect_material_property(albedo, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(alpha, "R", unreal.MaterialProperty.MP_OPACITY_MASK)
+    sss = node(m, unreal.MaterialExpressionMultiply, -300, 50, const_b=CLUMP_SUBSURFACE)
+    wire(m, albedo, sss, "A", "RGB")
+    mel.connect_material_property(sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.connect_material_property(scalar(m, 0.85, -300, 300), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(scalar(m, 0.1, -300, 400), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(m)
+    eal.save_loaded_asset(m)
+    MATCHED[path] = m
+    return m
+
+
 def matched_plant_materials(mesh):
     """Override list for a Megascans plant: a child of each slot's instance with the shared
     GRASS_TRANSLUCENCY (made fresh once per run; the variants of a plant share theirs)."""
@@ -390,15 +462,22 @@ def grass_types(clumps):
     for layer, kinds in GRASS.items():
         varieties = []
         for folder, variants, density, scale, cull_m in kinds:
+            override = None
             if folder.startswith("clump:"):
                 meshes = [clumps[folder]] if folder in clumps else []
+            elif folder.startswith("/Game/"):   # explicit meshes: folder is a path prefix, variants its suffixes
+                meshes = [m for m in (load(folder + v) for v in variants) if m]
+                if folder == LOWPOLY_GRASS:
+                    override = [lowpoly_grass_material()]
             else:
                 meshes = [m for m in (load(f"{PLANTS}/{folder}_Var{v}") for v in variants) if m]
             for mesh in meshes:
                 allow_instancing(mesh)
                 g = unreal.GrassVariety()
                 g.set_editor_property("grass_mesh", mesh)
-                if not folder.startswith("clump:"):
+                if override:
+                    g.set_editor_property("override_materials", override)
+                elif not folder.startswith("clump:"):
                     g.set_editor_property("override_materials", matched_plant_materials(mesh))
                 g.set_editor_property("grass_density", unreal.PerPlatformFloat(default=density / len(meshes)))
                 g.set_editor_property("start_cull_distance", unreal.PerPlatformInt(default=int(cull_m * 60)))
@@ -672,23 +751,35 @@ def trees(info):
 # roadside props (props.csv from riverlands_prep.py, species "<kind><variant>"): per kind the
 # meshes in the order of prep's PROP_KINDS weights, the share of a prop's height sunk into the
 # ground, and the cull distance. Megascans scans are real size: a prop's scale is relative to it.
-M3D = "/Game/Fab/Megascans/3D"
+FAB = "/Game/Fab"   # the non-Megascans ones made usable by tools/fix_fab_assets.py
 def ms3d(folder, tier=None):
     code = folder.rsplit("_", 1)[1]
     return f"{M3D}/{folder}/Medium/{code}_tier_2/StaticMeshes/{tier or code + '_tier_2'}"
 PROPS = {
     "boulder": ([ms3d("Nordic_Forest_Cluster_Medium_xisgcic"), ms3d("Nordic_Forest_Ledge_Moss_Small_02_tlnvecpfa"),
                  ms3d("Granite_Boulder_rjxuY"), ms3d("Icelandic_Boulder_sjfrI"), ms3d("Nordic_Boulder_vi2gecbmw"),
-                 ms3d("Mossy_Forest_Boulder_wgsqdh2"), ms3d("Japanese_Mossy_Boulder_ve1hda1")], 0.2),
-    "rubble": ([ms3d("Limestone_Rubble_ubxbejwda")], 0.1),
+                 ms3d("Mossy_Forest_Boulder_wgsqdh2"), ms3d("Japanese_Mossy_Boulder_ve1hda1"),
+                 f"{FAB}/Orange_Moss_Boulder_Photoscan/orange_moss_boulder_photoscan/StaticMeshes/orange_moss_boulder_photoscan"], 0.2),
+    "rubble": ([ms3d("Limestone_Rubble_ubxbejwda"), ms3d("Sandstone_Rocky_Ground_vd3oeic"), ms3d("Tundra_Rocky_Ground_vjepbafmw")], 0.1),
     "deadwood": ([ms3d("Fallen_Log_rjjw2"), ms3d("Fallen_Pine_Tree_rfgxx"), ms3d("Fallen_Pine_Tree_rfixH"),
-                  ms3d("Nordic_Forest_Tree_Fallen_Medium_tkerbglda"), ms3d("Mossy_Tree_Branch_qdupS")], 0.15),
+                  ms3d("Nordic_Forest_Tree_Fallen_Medium_tkerbglda"), ms3d("Mossy_Tree_Branch_qdupS")], 0.1),
+    "flowerbush": ([f"{FAB}/Multi_Color_Butterfly_Bush/GLB_Multi_Color/StaticMeshes/GLB_Multi_Color"], 0.05),
+    "guidepost": ([f"{FAB}/Guideposts/guideposts/StaticMeshes/guideposts"], 0.15),
+    "marker": ([ms3d("Japanese_Stone_Pillar_uddocimqx")], 0.12),
+    "memorial": ([ms3d("Japanese_Gravestone_ucmmfjgfa")], 0.08),
+    "bones": ([f"{FAB}/Animal_Carcasses_Pack/Deer", f"{FAB}/Animal_Carcasses_Pack/WildCat"], 0.15),
+    "cliff": ([ms3d("Desert_Western_Cliff_Layered_XL_14_vjrmfb1ab"),
+               f"{M3D}/Desert_American_Rock_Cliff_Sandstone_Large_01_xgnlfc0/Medium/SM_xgnlfc0_tier_2/StaticMeshes/SM_xgnlfc0_tier_2"], 0.45),
+    "trail": ([f"{FAB}/Forest_trail_path/forest_trail_path/StaticMeshes/forest_trail_path"], 0.5),
+    "planks": ([f"{M3D}/Urban_Shanty_Town_Fence_Wood_Modular_01_zglgcaagq/Medium/SM_zglgcaagq_tier_2/StaticMeshes/zglgcaagq_LOD2_TIER2_00{i}"
+                for i in range(3)], 0.03),
     "shrub": ([f"{TREES}/SM_Shrub_A", f"{TREES}/SM_Twisted_B"], 0.05),
     "wall": ([ms3d("Japanese_Stone_Wall_ud0sdajfa")], 0.05),
     "fence_rail": ([ms3d("Modular_Fence_ufflaitdw", "ufflaitdw_LOD0_TIER2_001")], 0.08),
     "fence_post": ([ms3d("Modular_Fence_ufflaitdw", "ufflaitdw_LOD0_TIER2_000")], 0.08),
 }
 PROPS_CULL_M = 400.0
+PIVOT_AT_END = {"fence_rail", "planks"}   # placed by their pivot; everything else by the middle of its bounds
 
 
 def props(info):
@@ -716,6 +807,7 @@ def props(info):
             sp.set_editor_property("keep_proportions", True)
             sp.set_editor_property("size_m", unreal.Vector2D(height, height))
             sp.set_editor_property("sink_m", sink * height)
+            sp.set_editor_property("center_on_bounds", kind not in PIVOT_AT_END)
             species[f"{kind}{v}"] = sp
     t.set_editor_property("species", species)
     t.rebuild()

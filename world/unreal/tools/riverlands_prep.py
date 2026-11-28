@@ -449,13 +449,27 @@ PROP_STEP = 0.8           # m between candidate stations along the road
 # kind: variant weights (riverlands_build.py PROPS has one mesh per variant, same order),
 # scale range, spacing radius m
 PROP_KINDS = {
-    "boulder": ([3, 3, 3, 1, 0.3, 2, 2], (0.7, 1.3), 1.6),   # cluster, ledge, granite, icelandic, nordic, mossy, japanese
-    "rubble": ([1], (0.8, 1.3), 1.8),
+    "boulder": ([3, 3, 3, 1, 0.3, 2, 2, 0.5], (0.7, 1.3), 1.6),   # cluster, ledge, granite, icelandic, nordic, mossy, japanese, orange moss
+    "rubble": ([1, 1, 1], (0.8, 1.3), 1.8),                  # limestone rubble, sandstone and tundra rocky ground
+    "bones": ([1, 1], (0.9, 1.1), 2.0),                      # a deer's and a wild cat's remains
+    "memorial": ([1], (0.9, 1.1), 1.5),                      # a weathered stone by the road
     "deadwood": ([3, 2, 2, 1, 2], (0.8, 1.2), 1.8),          # log, fallen pine x2, nordic fallen tree, branch
+    # (the "tree stump" download is a flat 25 cm card with the photo on it, not a model: left out)
     "shrub": ([3, 3], (0.45, 0.75), 1.8),                    # Shrub_A, Twisted_B
+    "flowerbush": ([1], (0.8, 1.3), 1.2),                    # butterfly bush, in the meadow verge
 }
+# big variants: (kind, variant) -> (m clear of the road's edge, spacing radius m)
+BIG_PROPS = {("boulder", 3): (3.5, 3.0), ("boulder", 4): (5.5, 4.5), ("boulder", 7): (5.5, 4.0)}
+GUIDEPOST_EVERY_M = (1700.0, 2400.0)
+MARKER_EVERY_M = 1000.0   # a stone marker on the verge every km, like a milestone
+CLIFF_BAND = (35.0, 220.0)  # m from the road where cliff outcrops stand on steep rocky ground
+CLIFF_COUNT = 40
+TRAIL_COUNT = 6           # forest trails leaving the road
+GUIDEPOST_OFFSET = 1.9    # m beyond the road's edge, on the verge past the dirt shoulder
 FENCE_OFFSET = 3.6        # m beyond the road's edge
 FENCE_RAIL_M = 3.0        # the fence rail's length (pivot at one end)
+SHANTY_M = [1.2, 2.64, 1.49]   # the rough plank fence's panels (pivots at one end), picked at random
+SHANTY_SHARE = 0.4        # of the fence runs
 WALL_M = 4.25             # the stone wall section's length (pivot in the middle); walls are short
 FENCE_RUN_M = (50.0, 220.0)
 FENCE_SHARE = 0.22        # of the eligible meadow road that gets a fence or a wall
@@ -520,18 +534,28 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
             wall = rng.random() < 0.18
             off = half_width + FENCE_OFFSET + (0.3 if wall else 0.0)
             line = np.stack([base[i:j, 0] + normal[i:j, 0] * side * off, base[i:j, 2] + normal[i:j, 1] * side * off], 1)
-            piece = WALL_M if wall else FENCE_RAIL_M
-            # resample the offset line into equal pieces
+            shanty = not wall and rng.random() < SHANTY_SHARE
+            # cut the offset line into pieces: equal ones, or the plank fence's mixed panels
             d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
-            marks = np.arange(0, d[-1] - piece, piece)
+            if shanty:
+                variant = rng.integers(0, len(SHANTY_M), 2000)
+                lens = np.array(SHANTY_M)[variant]
+                marks = np.r_[0, np.cumsum(lens)][:-1]
+                keep_ = marks + lens < d[-1]
+                marks, lens, variant = marks[keep_], lens[keep_], variant[keep_]
+            else:
+                piece = WALL_M if wall else FENCE_RAIL_M
+                marks = np.arange(0, d[-1] - piece, piece)
+                lens = np.full(len(marks), piece)
+                variant = np.zeros(len(marks), int)
             if wall:   # one long wall repeats its scan visibly: only a short stretch of 2-4 sections
                 n = int(rng.integers(2, 5))
                 start = int(rng.integers(0, max(1, len(marks) - n)))
-                marks = marks[start:start + n]
+                marks, lens, variant = marks[start:start + n], lens[start:start + n], variant[start:start + n]
             px = np.interp(marks, d, line[:, 0])
             pz = np.interp(marks, d, line[:, 1])
-            qx = np.interp(marks + piece, d, line[:, 0])
-            qz = np.interp(marks + piece, d, line[:, 1])
+            qx = np.interp(marks + lens, d, line[:, 0])
+            qz = np.interp(marks + lens, d, line[:, 1])
             mx, mz = (px + qx) / 2, (pz + qz) / 2
             s = sample(mx, mz)
             ok = (s["rd"] > half_width + 2.0) & (s["ground"] > s["water"] + 0.3)
@@ -545,6 +569,9 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
                     k_ = rng.uniform(0.95, 1.1)
                     rows.append((mx[k], mz[k], s["ground"][k], "wall0", k_, yaw))
                     rows.append((mx[k], mz[k], s["ground"][k], "wall0", k_, yaw + 180.0))
+                elif shanty:
+                    g0 = sample(np.array([px[k]]), np.array([pz[k]]))["ground"][0]
+                    rows.append((px[k], pz[k], g0, f"planks{variant[k]}", 1.0, yaw))
                 else:
                     g0 = sample(np.array([px[k]]), np.array([pz[k]]))["ground"][0]
                     rows.append((px[k], pz[k], g0, "fence_rail0", 1.0, yaw))
@@ -552,6 +579,76 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
             for k in range(len(marks)):
                 occ[(int(math.floor(mx[k])), int(math.floor(mz[k])))] = 1.0
         i = j
+
+    # guideposts every couple of km on the verge, moved to just past a bridge when one is near
+    # (where they stand on real routes); the gaps in the stations are where bridges were cut out
+    gaps = np.flatnonzero(np.linalg.norm(np.diff(base[:, [0, 2]], axis=0), axis=1) > 5.0) + 1
+    dist = np.r_[0, np.cumsum(np.minimum(np.linalg.norm(np.diff(base[:, [0, 2]], axis=0), axis=1), PROP_STEP * 2))]
+    target = rng.uniform(*GUIDEPOST_EVERY_M) * 0.5
+    while target < dist[-1] - 50.0:
+        i = int(np.searchsorted(dist, target))
+        near = [g for g in gaps if 0 <= dist[g] - dist[i] < 250.0]
+        if near:
+            i = min(int(np.searchsorted(dist, dist[near[0]] + 25.0)), len(base) - 1)
+        side = 1.0 if rng.random() < 0.5 else -1.0
+        gx_ = base[i, 0] + normal[i, 0] * side * (half_width + GUIDEPOST_OFFSET)
+        gz_ = base[i, 2] + normal[i, 1] * side * (half_width + GUIDEPOST_OFFSET)
+        g = sample(np.array([gx_]), np.array([gz_]))
+        if g["ground"][0] > g["water"][0] + 0.3 and free(gx_, gz_, 0.8):
+            occ[(int(math.floor(gx_)), int(math.floor(gz_)))] = 1.0
+            yaw = math.degrees(math.atan2(tang[i, 1], tang[i, 0]))
+            rows.append((gx_, gz_, g["ground"][0], "guidepost0", 1.0, yaw))
+        target = dist[i] + rng.uniform(*GUIDEPOST_EVERY_M)
+
+    # stone markers every km, on the verge, same side as the previous one unless blocked
+    k_side = 1.0
+    for target in np.arange(MARKER_EVERY_M, dist[-1], MARKER_EVERY_M):
+        i = min(int(np.searchsorted(dist, target)), len(base) - 1)
+        for side in (k_side, -k_side):
+            mx_ = base[i, 0] + normal[i, 0] * side * (half_width + GUIDEPOST_OFFSET - 0.3)
+            mz_ = base[i, 2] + normal[i, 1] * side * (half_width + GUIDEPOST_OFFSET - 0.3)
+            m_ = sample(np.array([mx_]), np.array([mz_]))
+            if m_["ground"][0] > m_["water"][0] + 0.3 and free(mx_, mz_, 0.5):
+                occ[(int(math.floor(mx_)), int(math.floor(mz_)))] = 0.6
+                rows.append((mx_, mz_, m_["ground"][0], "marker0", 1.0, math.degrees(math.atan2(tang[i, 1], tang[i, 0])) + 90.0))
+                k_side = side
+                break
+
+    # cliff outcrops on steep rocky ground back from the road, big and deep-set
+    n = 0
+    for _ in range(4000):
+        if n >= CLIFF_COUNT:
+            break
+        i = int(rng.integers(0, len(base)))
+        side = 1.0 if rng.random() < 0.5 else -1.0
+        off_ = half_width + rng.uniform(*CLIFF_BAND)
+        cx_, cz_ = base[i, 0] + normal[i, 0] * side * off_, base[i, 2] + normal[i, 1] * side * off_
+        c_ = sample(np.array([cx_]), np.array([cz_]))
+        if c_["slope"][0] > 0.55 and c_["rocky"][0] > 0.4 and c_["snow"][0] < 0.3 and c_["rd"][0] > half_width + 25.0 \
+                and c_["ground"][0] > c_["water"][0] + 1.0 and free(cx_, cz_, 6.0):
+            occ[(int(math.floor(cx_)), int(math.floor(cz_)))] = 6.0
+            v = int(rng.integers(0, 2))   # 0: layered cliff (15 m tall as scanned), 1: sandstone mesa (77 m)
+            k = rng.uniform(0.35, 0.7) if v == 0 else rng.uniform(0.06, 0.12)
+            rows.append((cx_, cz_, c_["ground"][0], f"cliff{v}", k, rng.uniform(0, 360)))
+            n += 1
+
+    # a few forest trails leaving the road: two or three path patches heading into the trees
+    n = 0
+    for _ in range(4000):
+        if n >= TRAIL_COUNT:
+            break
+        i = int(rng.integers(0, len(base)))
+        side = 1.0 if rng.random() < 0.5 else -1.0
+        pts_ = [(base[i, 0] + normal[i, 0] * side * (half_width + 1.5 + 6.3 * (k + 0.5)),
+                 base[i, 2] + normal[i, 1] * side * (half_width + 1.5 + 6.3 * (k + 0.5))) for k in range(3)]
+        t_ = sample(np.array([p[0] for p in pts_]), np.array([p[1] for p in pts_]))
+        if t_["forest"][-1] > 0.5 and (t_["slope"] < 0.25).all() and (t_["wet"] < 0.3).all() \
+                and (t_["ground"] > t_["water"] + 0.5).all() and all(free(x, z, 1.2) for x, z in pts_):
+            yaw = math.degrees(math.atan2(normal[i, 1] * side, normal[i, 0] * side))
+            for (x, z), g in zip(pts_, t_["ground"]):
+                occ[(int(math.floor(x)), int(math.floor(z)))] = 1.5
+                rows.append((x, z, g, "trail0", 1.0, yaw))
+            n += 1
 
     # scattered props: one candidate per station, on a random side
     side = rng.choice([-1.0, 1.0], len(base))
@@ -567,6 +664,10 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
         "rubble": 0.25 * s["scree"] + 0.04 * s["rocky"],
         "deadwood": 0.06 * edge + 0.03 * smoothstep(0.5, 0.9, s["forest"]),
         "shrub": (0.03 + 0.22 * edge) * (1 - 0.7 * s["wet"]) * (1 - s["rocky"]),
+        "bones": 0.004 * (1 - s["wet"]) * (1 - smoothstep(half_width + 5.0, half_width + 8.0, s["rd"])),
+        "memorial": 0.025 * smoothstep(0.05, 0.3, s["forest"]) * (1 - smoothstep(half_width + 4.0, half_width + 8.0, s["rd"])),
+        "flowerbush": 0.03 * (1 - smoothstep(0.05, 0.3, s["forest"])) * (1 - s["rocky"]) * (1 - s["wet"])
+                      * (1 - smoothstep(half_width + 6.0, half_width + 12.0, s["rd"])),
     }
     u = rng.random(len(base))
     lo = np.zeros(len(base))
@@ -576,12 +677,57 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
         lo = lo + prob
         wn = np.array(weights, float) / sum(weights)
         for i in np.flatnonzero(hit):
-            if not free(cx[i], cz[i], radius):
-                continue
-            occ[(int(math.floor(cx[i])), int(math.floor(cz[i])))] = radius
             v = rng.choice(len(wn), p=wn)
+            clear, r_ = BIG_PROPS.get((kind, v), (0.0, radius))
+            if s["rd"][i] < half_width + PROP_BAND[0] + clear or not free(cx[i], cz[i], r_):
+                continue
+            occ[(int(math.floor(cx[i])), int(math.floor(cz[i])))] = r_
             rows.append((cx[i], cz[i], s["ground"][i], f"{kind}{v}", rng.uniform(k0, k1), rng.uniform(0, 360)))
     return rows
+
+
+# kind: (layer painted under it, half length along its yaw, half width, offset of the middle
+# along the yaw from the placed point): metre-scale capsules. Trails get bare dirt; fences, walls
+# and the small markers a strip of short heath grass, like a mown edge, or the meadow grass (1 m)
+# hides them; bones lie on short grass so they're seen at all.
+STAMPS = {
+    "trail": ("Dirt", 3.4, 1.0, 0.0),
+    "fence_rail": ("Heath", 1.5, 0.9, 1.5),
+    "planks": ("Heath", 1.3, 0.9, 1.3),
+    "wall": ("Heath", 2.2, 1.1, 0.0),
+    "guidepost": ("Heath", 0.0, 1.3, 0.0),
+    "marker": ("Heath", 0.0, 1.1, 0.0),
+    "memorial": ("Heath", 0.0, 1.3, 0.0),
+    "bones": ("Heath", 1.0, 1.8, 0.0),
+}
+
+
+def stamp_props(w, props, xs):
+    """Paints each STAMPS prop's footprint into the layer weights (in place)."""
+    x0 = xs[0]
+    n = len(xs)
+    for x, z, _y, kind, k, yaw in props:
+        st = STAMPS.get(kind.rstrip("0123456789"))
+        if not st:
+            continue
+        layer, half_len, half_w, mid = st
+        a = math.radians(yaw)
+        ux, uz = math.cos(a), math.sin(a)
+        cx, cz = x + ux * mid * k, z + uz * mid * k
+        hl, hw_ = half_len * k, half_w
+        r = int(math.ceil(hl + hw_ + 1.5))
+        ci, cj = int(round((cx - x0) / CORE_STEP)), int(round((cz - x0) / CORE_STEP))
+        i0, i1, j0, j1 = max(ci - r, 0), min(ci + r + 1, n), max(cj - r, 0), min(cj + r + 1, n)
+        if i0 >= i1 or j0 >= j1:
+            continue
+        dx = xs[i0:i1][None, :] - cx
+        dz = xs[j0:j1][:, None] - cz
+        along = np.clip(dx * ux + dz * uz, -hl, hl)
+        d = np.hypot(dx - along * ux, dz - along * uz)
+        alpha = 1 - smoothstep(hw_ * 0.6, hw_ + 0.6, d)
+        for name in w:
+            w[name][j0:j1, i0:i1] *= (1 - alpha)
+        w[layer][j0:j1, i0:i1] += alpha
 
 
 def sample_core(h, xs, x, z):
@@ -638,9 +784,6 @@ def main():
 
     print("paint layers")
     weights = layers(xs, meta, ex, h, road_dist, seed)
-    w8 = to_u8_weights(weights)
-    for name in LAYERS:
-        png(out / "layers" / f"{name}.png", w8[name], 8)
 
     # road (cm, Unreal axes), surface heights from Godot; bridge flag kept
     with open(out / "road.csv", "w") as f:
@@ -676,6 +819,11 @@ def main():
         k = p[3].rstrip("0123456789")
         counts[k] = counts.get(k, 0) + 1
     print(f"roadside props: {counts}")
+    # the ground under some props, painted before the layers are written (so no grass grows there)
+    stamp_props(weights, props, xs)
+    w8 = to_u8_weights(weights)
+    for name in LAYERS:
+        png(out / "layers" / f"{name}.png", w8[name], 8)
 
     # water: vertices in cm, Unreal axes; triangles reversed, since swapping y and z flips the winding
     wv = np.fromfile(ex / "water_verts.f32", dtype="<f4").reshape(-1, 3)

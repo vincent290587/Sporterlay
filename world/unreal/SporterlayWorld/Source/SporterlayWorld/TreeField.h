@@ -33,6 +33,11 @@ struct FTreeSpecies
 	// m the trunk sinks into the ground (slopes)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
 	float SinkM = 0.3f;
+
+	// Place the middle of the mesh's bounds on the point instead of its pivot (models whose
+	// pivot sits off to one side)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
+	bool bCenterOnBounds = false;
 };
 
 UCLASS()

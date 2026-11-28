@@ -96,8 +96,14 @@ void ATreeField::Rebuild()
 		const double SXY = bKeep ? SZ : S->SizeM.X * 100.0 * K / FMath::Max(FMath::Max(Size.X, Size.Y), 1.0);
 		const FVector Scale(SXY, SXY, SZ);
 		// the mesh's lowest point on the ground, minus the sink
-		const FVector Loc = Ground + FVector(0.0, 0.0, -B.Min.Z * SZ - S->SinkM * 100.0);
-		Placed.FindOrAdd(Mesh).Add(FTransform(FRotator(0.0, FCString::Atod(*F[6]), 0.0), Loc - GetActorLocation(), Scale));
+		FVector Loc = Ground + FVector(0.0, 0.0, -B.Min.Z * SZ - S->SinkM * 100.0);
+		const FRotator Rot(0.0, FCString::Atod(*F[6]), 0.0);
+		if (S->bCenterOnBounds && !bPlaceholder)
+		{
+			const FVector C = B.GetCenter();
+			Loc -= Rot.RotateVector(FVector(C.X * SXY, C.Y * SXY, 0.0));
+		}
+		Placed.FindOrAdd(Mesh).Add(FTransform(Rot, Loc - GetActorLocation(), Scale));
 		SpeciesOf.Add(Mesh, Name);
 	}
 
