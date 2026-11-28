@@ -11,8 +11,8 @@ world/godot/docs/riverlands-generation.md); this only resamples it for Unreal:
   (Catmull-Rom) plus a little fine relief, the road carved again at 1 m; outside the
   basin (past +-1800 m) it's Godot's base land (the mountains);
 - far landscape: 4033 x 4033 at 5 m (+-10080 m) for the horizon, sunk under the core;
-- paint layers for the core (8-bit weights that sum to 255): Grass, Forest, Heath, Wet,
-  Rock, Scree, Dirt, Snow;
+- paint layers (8-bit weights that sum to 255): Grass, Forest, Heath, Wet, Rock, Scree,
+  Dirt, Snow for the core; Grass, Forest, Rock, Snow for the far land;
 - road, trees and water in Unreal coordinates.
 
 Coordinates: Godot (x, y up, z) -> Unreal (X = x, Y = z, Z = y), metres -> cm. Godot's
@@ -271,6 +271,28 @@ def layers(xs, meta, ex, h, road_dist, seed):
     return w
 
 
+def far_layers(fxs, hf, fedge, core_half, seed):
+    """Paint for the far land: forest patches low down, grass, rock on steep ground, snow up
+    high. Under the core it's all rock, which has no grass type, so no grass is generated
+    beneath the visible ground."""
+    gy, gx = np.gradient(hf, FAR_STEP)
+    ny = 1.0 / np.sqrt(1.0 + gx * gx + gy * gy)
+    patch = fbm(fxs, fxs, 300.0, 3, seed + 1200)
+    woods = smoothstep(-0.05, 0.25, patch) * (1 - smoothstep(380.0, 520.0, hf)) * smoothstep(0.75, 0.88, ny)
+    rock = np.maximum(1 - smoothstep(0.62, 0.8, ny), smoothstep(450.0, 650.0, hf + 80.0 * patch) * 0.6)
+    snow = smoothstep(SNOW - 40.0, SNOW + 40.0, hf + 60.0 * patch) * smoothstep(0.55, 0.72, ny)
+    under = 1 - smoothstep(core_half - 8.0, core_half - 1.0, fedge)
+    w = {"Grass": np.ones(hf.shape)}
+    for name, a in (("Forest", woods), ("Rock", np.maximum(rock, under)), ("Snow", snow * (1 - under))):
+        a = np.clip(a, 0, 1)
+        for k in w:
+            w[k] = w[k] * (1 - a)
+        w[name] = a
+    for name in LAYERS:
+        w.setdefault(name, np.zeros(hf.shape))
+    return w
+
+
 def to_u8_weights(w):
     """Quantise to bytes that sum to exactly 255 per pixel (the rounding error goes to Grass)."""
     out = {k: np.round(v * 255.0).astype(np.int32) for k, v in w.items()}
@@ -322,6 +344,12 @@ def main():
     fedge = np.maximum(np.abs(fxs)[None, :], np.abs(fxs)[:, None])
     hf -= FAR_SINK * (1 - smoothstep(core_half - 8.0, core_half - 1.0, fedge))
 
+    print("far paint layers")
+    (out / "far_layers").mkdir(exist_ok=True)
+    fw8 = to_u8_weights(far_layers(fxs, hf, fedge, core_half, seed))
+    for name in LAYERS:
+        png(out / "far_layers" / f"{name}.png", fw8[name], 8)
+
     # one height range for both, so their Z scales match
     zmin = math.floor(min(h.min(), hf.min()) - 5.0)
     zmax = math.ceil(max(h.max(), hf.max()) + 5.0)
@@ -370,7 +398,7 @@ def main():
                 "location_cm": [-far_half * 100, -far_half * 100, zloc],
                 "scale": [FAR_STEP * 100, FAR_STEP * 100, zscale],
                 "sections_per_component": 2, "quads_per_section": 63},
-        "layers": LAYERS,
+        "layers": LAYERS, "far_layers_dir": "far_layers",
         "road": "road.csv", "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
         "trees": "trees.csv", "tree_count": int(len(trees)),
         "water_verts": "water_verts.f32", "water_tris": "water_tris.i32",

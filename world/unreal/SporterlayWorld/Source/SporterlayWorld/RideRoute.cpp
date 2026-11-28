@@ -15,6 +15,7 @@ ARideRoute::ARideRoute()
 	PrimaryActorTick.bCanEverTick = false;
 	Spline = CreateDefaultSubobject<USplineComponent>(TEXT("Spline"));
 	SetRootComponent(Spline);
+	Spline->SetMobility(EComponentMobility::Static);   // the road pieces are static and attach to it
 	// a 400 m straight to start from; edit the points in the viewport or import a GPX
 	Spline->ClearSplinePoints(false);
 	Spline->AddSplinePoint(FVector::ZeroVector, ESplineCoordinateSpace::Local, false);
