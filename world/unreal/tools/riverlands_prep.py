@@ -456,7 +456,7 @@ PROP_KINDS = {
 }
 FENCE_OFFSET = 3.6        # m beyond the road's edge
 FENCE_RAIL_M = 3.0        # the fence rail's length (pivot at one end)
-WALL_M = 4.25             # the stone wall section's length (pivot in the middle)
+WALL_M = 4.25             # the stone wall section's length (pivot in the middle); walls are short
 FENCE_RUN_M = (50.0, 220.0)
 FENCE_SHARE = 0.22        # of the eligible meadow road that gets a fence or a wall
 
@@ -517,13 +517,17 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
         j = min(i + run, len(base))
         if meadow[i:j].mean() > 0.8 and rng.random() < FENCE_SHARE * 2.5:
             side = rng.choice([-1.0, 1.0])
-            wall = rng.random() < 0.35
+            wall = rng.random() < 0.18
             off = half_width + FENCE_OFFSET + (0.3 if wall else 0.0)
             line = np.stack([base[i:j, 0] + normal[i:j, 0] * side * off, base[i:j, 2] + normal[i:j, 1] * side * off], 1)
             piece = WALL_M if wall else FENCE_RAIL_M
             # resample the offset line into equal pieces
             d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
             marks = np.arange(0, d[-1] - piece, piece)
+            if wall:   # one long wall repeats its scan visibly: only a short stretch of 2-4 sections
+                n = int(rng.integers(2, 5))
+                start = int(rng.integers(0, max(1, len(marks) - n)))
+                marks = marks[start:start + n]
             px = np.interp(marks, d, line[:, 0])
             pz = np.interp(marks, d, line[:, 1])
             qx = np.interp(marks + piece, d, line[:, 0])
