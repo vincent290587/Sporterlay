@@ -1,0 +1,68 @@
+// Trees from a generated list (tools/riverlands_prep.py writes trees.csv: X,Y,Z in cm,
+// Species, Scale, Hue, Yaw), one instanced mesh component per species. Rebuild (or the
+// build script) reads the file; the instances are saved with the level, so the game
+// doesn't need the file. Swap a species' mesh and rebuild to change how it looks.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "TreeField.generated.h"
+
+class UStaticMesh;
+class UHierarchicalInstancedStaticMeshComponent;
+
+USTRUCT(BlueprintType)
+struct FTreeSpecies
+{
+	GENERATED_BODY()
+
+	// None: a placeholder (cone for conifers, sphere otherwise)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
+	TObjectPtr<UStaticMesh> Mesh;
+
+	// Size in m of a tree with Scale 1 (width, height); the mesh is stretched to it.
+	// For real tree models set bKeepProportions and only the height counts.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
+	FVector2D SizeM = FVector2D(8.0, 18.0);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
+	bool bKeepProportions = false;
+
+	// m the trunk sinks into the ground (slopes)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
+	float SinkM = 0.3f;
+};
+
+UCLASS()
+class SPORTERLAYWORLD_API ATreeField : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ATreeField();
+
+	// trees.csv; relative paths are from the project folder
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trees")
+	FString CsvFile;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trees")
+	TMap<FName, FTreeSpecies> Species;
+
+	// Trees beyond this aren't drawn (cm).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trees", meta = (Units = "cm"))
+	float CullDistance = 400000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trees")
+	bool bCastShadows = true;
+
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Trees")
+	void Rebuild();
+
+	UFUNCTION(BlueprintPure, Category = "Trees")
+	int32 GetTreeCount() const;
+
+private:
+	UPROPERTY()
+	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Parts;
+};

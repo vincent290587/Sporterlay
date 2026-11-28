@@ -65,6 +65,10 @@ public:
 	UFUNCTION(CallInEditor, Category = "Route")
 	void SnapToGround();
 
+	// Replaces the route with these points (world space, cm) and rebuilds the road.
+	UFUNCTION(BlueprintCallable, Category = "Route")
+	void SetPoints(const TArray<FVector>& WorldPoints, bool bClosedLoop);
+
 	float Length() const;
 	// Wraps on a closed loop, clamps otherwise.
 	float WrapDistance(float Distance) const;

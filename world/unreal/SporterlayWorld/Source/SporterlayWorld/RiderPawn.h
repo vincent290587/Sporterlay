@@ -71,7 +71,21 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	// Command line (like the Godot world's): -at=1500 start that many m along the route,
+	// -power=200 fixed W while Sporterlay is quiet, -shot=path.png save a screenshot after
+	// -shotdelay=10 s (shaders, Lumen and streaming settle) and quit, -bench=40 ride that
+	// many s after a 5 s warm-up, log the frame rate and quit.
+	float ManualPower = 0.0f;
+
 private:
+	FString ShotPath;
+	float ShotDelay = 10.0f;
+	float BenchSeconds = 0.0f;
+	float Clock = 0.0f;
+	int32 ShotState = 0;
+	TArray<float> FrameTimes;
+	void CommandLineTick(float DeltaSeconds);
+
 	TWeakObjectPtr<USporterlayLink> Link;
 	float Speed = 0.0f;     // m/s
 	float Distance = 0.0f;  // cm along the route (wraps on a loop)

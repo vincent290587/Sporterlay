@@ -151,6 +151,23 @@ void ARideRoute::SnapToGround()
 #endif
 }
 
+void ARideRoute::SetPoints(const TArray<FVector>& WorldPoints, bool bClosedLoop)
+{
+	Modify();
+	Spline->Modify();
+	Spline->ClearSplinePoints(false);
+	for (const FVector& P : WorldPoints)
+	{
+		Spline->AddSplinePoint(P, ESplineCoordinateSpace::World, false);
+	}
+	Spline->SetClosedLoop(bClosedLoop, false);
+	Spline->UpdateSpline();
+	UE_LOG(LogRideRoute, Log, TEXT("Route set: %d points, %.2f km%s"), WorldPoints.Num(), Length() / 100000.0f, bClosedLoop ? TEXT(", loop") : TEXT(""));
+#if WITH_EDITOR
+	RerunConstructionScripts();
+#endif
+}
+
 static void CollectPoints(const FXmlNode* Node, TArray<const FXmlNode*>& Out)
 {
 	for (const FXmlNode* Child : Node->GetChildrenNodes())

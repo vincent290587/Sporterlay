@@ -4,6 +4,10 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "UnrealClient.h"
 #include "RideRoute.h"
 #include "SporterlayLink.h"
 
@@ -30,12 +34,22 @@ void ARiderPawn::BeginPlay()
 {
 	Super::BeginPlay();
 	Link = GetWorld()->GetSubsystem<USporterlayLink>();
+	const TCHAR* Cmd = FCommandLine::Get();
+	float At = 0.0f;
+	if (FParse::Value(Cmd, TEXT("at="), At))
+	{
+		Distance = At * 100.0f;
+	}
+	FParse::Value(Cmd, TEXT("power="), ManualPower);
+	FParse::Value(Cmd, TEXT("shot="), ShotPath);
+	FParse::Value(Cmd, TEXT("shotdelay="), ShotDelay);
+	FParse::Value(Cmd, TEXT("bench="), BenchSeconds);
 	if (!Route)
 	{
-		for (TActorIterator<ARideRoute> It(GetWorld()); It; ++It)
+		TActorIterator<ARideRoute> It(GetWorld());
+		if (It)
 		{
 			Route = *It;
-			break;
 		}
 	}
 }
@@ -81,7 +95,7 @@ void ARiderPawn::Tick(float DeltaSeconds)
 		return;
 	}
 	const USporterlayLink* L = Link.Get();
-	const float Watts = L ? L->GetPower() : 0.0f;
+	const float Watts = L && L->IsConnected() ? L->GetPower() : ManualPower;
 
 	// grade follows the road with ~1 s lag, so a kink in the spline isn't a jolt
 	const float TargetGrade = FMath::Clamp(Route->GradeAt(Distance), -25.0f, 25.0f);
@@ -104,6 +118,7 @@ void ARiderPawn::Tick(float DeltaSeconds)
 		Speed = 0.0f;
 	}
 	Place(DeltaSeconds);
+	CommandLineTick(DeltaSeconds);
 
 	if (bShowDebugText && GEngine)
 	{
@@ -112,5 +127,48 @@ void ARiderPawn::Tick(float DeltaSeconds)
 			: L->IsConnected() ? TEXT("Sporterlay") : TEXT("waiting for Sporterlay (tray > Extras > Send power to the virtual world)");
 		GEngine->AddOnScreenDebugMessage(1, 0.0f, FColor::White, FString::Printf(
 			TEXT("%.0f W   %.1f km/h   %+.1f %%   %.2f km   [%s]"), Watts, Speed * 3.6f, Grade, GetDistanceKm(), *Status));
+	}
+}
+
+void ARiderPawn::CommandLineTick(float DeltaSeconds)
+{
+	Clock += DeltaSeconds;
+	if (!ShotPath.IsEmpty())
+	{
+		if (ShotState == 0 && Clock >= ShotDelay)
+		{
+			FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
+			ShotState = 1;
+		}
+		else if (ShotState >= 1 && ++ShotState > 5)   // a few frames for the capture to land
+		{
+			UE_LOG(LogTemp, Display, TEXT("Screenshot saved to %s at %.0f m"), *ShotPath, Odometer / 100.0f);
+			FPlatformMisc::RequestExit(false);
+		}
+	}
+	if (BenchSeconds > 0.0f && Clock > 5.0f)
+	{
+		FrameTimes.Add(DeltaSeconds);
+		if (Clock > 5.0f + BenchSeconds)
+		{
+			TArray<float> Sorted = FrameTimes;
+			Sorted.Sort();
+			float Sum = 0.0f;
+			for (float T : FrameTimes)
+			{
+				Sum += T;
+			}
+			const int32 N = Sorted.Num();
+			float Worst = 0.0f;   // mean of the slowest 1 %
+			const int32 K = FMath::Max(1, N / 100);
+			for (int32 i = N - K; i < N; ++i)
+			{
+				Worst += Sorted[i];
+			}
+			UE_LOG(LogTemp, Display, TEXT("BENCH %d frames in %.1f s: %.1f fps average, %.1f fps 1%% low"),
+				N, Sum, N / Sum, K / Worst);
+			FPlatformMisc::RequestExit(false);
+			BenchSeconds = 0.0f;
+		}
 	}
 }

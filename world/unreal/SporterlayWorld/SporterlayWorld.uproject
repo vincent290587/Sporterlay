@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.6",
+	"EngineAssociation": "5.9",
 	"Category": "",
 	"Description": "A ride world driven by Sporterlay's power. One way: nothing is sent back to Sporterlay or the trainer.",
 	"Modules": [
