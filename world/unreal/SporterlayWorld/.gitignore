@@ -12,3 +12,9 @@ CMakeLists.txt
 *.pro
 *.kdev4
 Generated/
+# Fab / Megascans assets: licensed to the user, may not be handed on (the repo is public)
+Content/Fab/
+Content/Developers/
+Content/Collections/
+# rebuilt by tools/riverlands_build.py
+Content/Riverlands/
