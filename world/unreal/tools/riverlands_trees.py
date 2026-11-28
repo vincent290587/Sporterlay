@@ -36,11 +36,20 @@ MODELS = {
     "Birch_A": ("deciduous", "PVE_Preset_Leaf_Tree_04", 21),
     "Birch_B": ("deciduous", "PVE_Preset_Leaf_Tree_04", 22),
     "Pine_A": ("conifer", None, 31),
-    "Pine_B": ("conifer", None, 32),   # PVE_Preset_Pine_01 grew a 60 m-wide cedar-like tree
+    "Pine_B": ("conifer", None, 32),     # PVE_Preset_Pine_01 grew a 60 m-wide cedar-like tree
     "Spruce_A": ("conifer", None, 41),   # PVE_Preset_Spruce_01: 60 m wide, too
     "Spruce_B": ("conifer", "PVE_Preset_Spruce_02", 42),
     "Twisted_A": ("shrub", "PVE_Preset_Leaf_Tree_04", 51),
     "Twisted_B": ("shrub", None, 52),
+}
+# grower parameters per model, on top of the preset ("a.b": value, struct paths in GrowerParams).
+# The grower's randomness comes from GrowerParams.RandomSeed (the node's own PCG seed isn't
+# used), and only shows where there's jitter: the conifer sample has none, so without these
+# Pine_A, Pine_B and Spruce_A grew as the same tree
+JITTER = {"directional.apical_random_angle": 6.0, "directional.axillary_random_angle": 12.0}
+VARY = {
+    "Pine_B": {"phyllotaxy.axil_angle": +12.0},     # wider-spreading branches
+    "Spruce_A": {"phyllotaxy.axil_angle": -10.0},   # branches held closer to the trunk
 }
 TIMEOUT_S = 600.0
 T0 = time.time()
@@ -62,8 +71,36 @@ def make_graph(name, sample, preset, seed):
         s = n.get_settings()
         s.set_editor_property("seed", seed * 1000 + k)
         if preset_asset and k == 0:   # the trunk grower; the others grow side shoots and grafts
-            s.set_editor_property("preset", preset_asset)
+            s.set_editor_property("preset", preset_asset)   # copies its parameters in
+        params = s.get_editor_property("grower_params")
+        params.set_editor_property("random_seed", seed * 1000 + k)
+        changes = [f"seed {seed * 1000 + k}"]
+        for path, v in list(JITTER.items()) + list(VARY.get(name, {}).items()):
+            old = set_path(params, path, v, relative=path not in JITTER)
+            changes.append(f"{path} {old:g} -> {get_path(params, path):g}")
+        s.set_editor_property("grower_params", params)
+        log(f"{name} grower {k}: {', '.join(changes)}")
     return graph
+
+
+def get_path(struct, path):
+    for key in path.split("."):
+        struct = struct.get_editor_property(key)
+    return struct
+
+
+def set_path(struct, path, value, relative=False):
+    """Sets a nested struct value (structs come back from Python as copies, so each level is
+    written back on the way out). Returns the old value."""
+    head, _, rest = path.partition(".")
+    if not rest:
+        old = struct.get_editor_property(head)
+        struct.set_editor_property(head, old + value if relative else max(old, value))
+        return old
+    inner = struct.get_editor_property(head)
+    old = set_path(inner, rest, value, relative)
+    struct.set_editor_property(head, inner)
+    return old
 
 
 def export_settings(graph, name):
