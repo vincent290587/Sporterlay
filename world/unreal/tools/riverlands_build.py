@@ -94,6 +94,11 @@ ROAD_SURFACE = "Surfaces/Asphalt_Road_rltw3fp0/Medium/rltw3fp0_tier_2/Textures/T
 NEAR_TILE_M = {"Grass": 3.0, "Forest": 3.0, "Heath": 3.0, "Wet": 3.0, "Rock": 6.0, "Scree": 4.0, "Dirt": 3.0}
 FAR_TILE_M = 23.0          # a second, larger tiling blended in with distance hides repeats
 FAR_BLEND_CM = (1500.0, 6000.0)
+# the cliff scan is pale grey, so mountains read as plaster from the road: darken it and drift
+# between a cool grey and a warm brown over a few hundred metres
+ROCK_COOL = (0.46, 0.47, 0.50)
+ROCK_WARM = (0.68, 0.56, 0.44)
+ROCK_DRIFT_M = 350.0
 
 # grass on the landscape, spawned around the camera from the paint layers
 PLANTS = "/Game/Fab/Megascans/Plants"
@@ -179,6 +184,22 @@ def layer_blend(m, layers, x, y):
     return b
 
 
+def rock_tint(m, colour, x, y):
+    """colour x a world-space noise lerp from ROCK_COOL to ROCK_WARM, also varying brightness."""
+    n = node(m, unreal.MaterialExpressionNoise, x - 300, y + 300, scale=1.0 / (ROCK_DRIFT_M * 100.0),
+             levels=4, output_min=0.0, output_max=1.0)
+    cool = node(m, unreal.MaterialExpressionConstant3Vector, x - 300, y + 450, constant=unreal.LinearColor(*ROCK_COOL, 1))
+    warm = node(m, unreal.MaterialExpressionConstant3Vector, x - 300, y + 550, constant=unreal.LinearColor(*ROCK_WARM, 1))
+    tint = node(m, unreal.MaterialExpressionLinearInterpolate, x - 150, y + 400)
+    wire(m, cool, tint, "A")
+    wire(m, warm, tint, "B")
+    wire(m, n, tint, "Alpha")
+    out = node(m, unreal.MaterialExpressionMultiply, x, y + 200)
+    wire(m, colour, out, "A")
+    wire(m, tint, out, "B")
+    return out
+
+
 def megascans_ground(path, layers, grass_types):
     """Landscape material: per paint layer the Megascans albedo (near and far tiling,
     blended by distance), normal and ORM, weight-blended; grass output for the grass types."""
@@ -212,9 +233,13 @@ def megascans_ground(path, layers, grass_types):
         mel.connect_material_expressions(near, "RGB", mix, "A")
         mel.connect_material_expressions(far, "RGB", mix, "B")
         mel.connect_material_expressions(far_t, "", mix, "Alpha")
+        if name == "Rock":
+            mix = rock_tint(m, mix, -1250, y)
         mel.connect_material_expressions(mix, "", colour, f"Layer {name}")
         nt = tex_sample(m, n, "normal", uv, -1100, y)
         mel.connect_material_expressions(nt, "RGB", normal, f"Layer {name}")
+        if name == "Rock" and "Snow" in layers:   # snow has no scan: let it take the rock's relief
+            mel.connect_material_expressions(nt, "RGB", normal, "Layer Snow")
         ot = tex_sample(m, o, "masks", uv, -1100, y + 150)
         mel.connect_material_expressions(ot, "RGB", orm, f"Layer {name}")
         used += 1
