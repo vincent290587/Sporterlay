@@ -98,17 +98,46 @@ FAR_BLEND_CM = (1500.0, 6000.0)
 # grass on the landscape, spawned around the camera from the paint layers
 PLANTS = "/Game/Fab/Megascans/Plants"
 GRASS = {
-    # layer: [(mesh path without _VarX, variants, density per 10 m², scale range, end cull m)]
-    "Grass": [("Wild_Grass_sjliZ/Medium/sjliZ_tier_2/StaticMeshes/SM_sjliZ", "ABCDE", 220, (0.8, 1.3), 90),
-              ("Rough_Meadow_Grass_skFjJ/Medium/skFjJ_tier_2/StaticMeshes/SM_skFjJ", "ABCDE", 60, (0.8, 1.2), 90)],
-    "Heath": [("Grass_Clumps_rbojr/Medium/rbojr_tier_2/StaticMeshes/SM_rbojr", "ABCDE", 80, (0.7, 1.1), 80)],
-    "Wet": [("Wild_Grass_vlkhcbxia/Medium/vlkhcbxia_tier_2/StaticMeshes/SM_vlkhcbxia", "ABCDEFGH", 160, (0.9, 1.4), 80)],
-    "Forest": [("Grass_Clumps_qmBr2/Medium/qmBr2_tier_2/StaticMeshes/SM_qmBr2", "ABCDE", 25, (0.7, 1.0), 70)],
+    # layer: [(mesh, variants, density per 10 m², scale range, end cull m)]; a mesh of "clump:<kind>"
+    # is a stylized clump made by riverlands_prep.py: cheap, it fills the land out to the cull
+    # distance, while the Megascans plants only fill the nearest metres
+    "Grass": [("Wild_Grass_sjliZ/Medium/sjliZ_tier_2/StaticMeshes/SM_sjliZ", "ABCDE", 300, (0.8, 1.2), 35),
+              ("Rough_Meadow_Grass_skFjJ/Medium/skFjJ_tier_2/StaticMeshes/SM_skFjJ", "ABCDE", 80, (0.8, 1.1), 35),
+              ("clump:average", "", 900, (0.8, 1.3), 120),
+              ("clump:tall", "", 120, (0.8, 1.2), 120)],
+    "Heath": [("Grass_Clumps_rbojr/Medium/rbojr_tier_2/StaticMeshes/SM_rbojr", "ABC", 120, (0.7, 1.0), 35),
+              ("clump:short", "", 900, (0.8, 1.3), 110)],
+    "Wet": [("Wild_Grass_vlkhcbxia/Medium/vlkhcbxia_tier_2/StaticMeshes/SM_vlkhcbxia", "ABCDEFGH", 200, (0.9, 1.3), 35),
+            ("clump:tall", "", 700, (0.8, 1.3), 110)],
+    "Forest": [("Grass_Clumps_qmBr2/Medium/qmBr2_tier_2/StaticMeshes/SM_qmBr2", "ABC", 40, (0.7, 1.0), 35),
+               ("clump:short", "", 150, (0.7, 1.1), 80)],
 }
+# stylized grass colours (linear): root, and two tip colours each clump picks between
+CLUMP_ROOT = (0.035, 0.05, 0.015)
+CLUMP_TIPS = {"short": ((0.20, 0.17, 0.05), (0.12, 0.16, 0.04)),
+              "average": ((0.13, 0.21, 0.04), (0.26, 0.22, 0.07)),
+              "tall": ((0.10, 0.18, 0.04), (0.30, 0.20, 0.07))}
 
 
 def load(path):
     return unreal.load_asset(path) if eal.does_asset_exist(path) else None
+
+
+def scalar(m, value, x, y):
+    c = mel.create_material_expression(m, unreal.MaterialExpressionConstant, x, y)
+    c.set_editor_property("r", value)
+    return c
+
+
+def node(m, cls, x, y, **props):
+    e = mel.create_material_expression(m, cls, x, y)
+    for k, v in props.items():
+        e.set_editor_property(k, v)
+    return e
+
+
+def wire(m, a, b, pin="", out=""):
+    mel.connect_material_expressions(a, out, b, pin)
 
 
 def tex_sample(m, tex, kind, uv, x, y):
@@ -230,12 +259,62 @@ def allow_instancing(mesh):
             log(f"instancing allowed on {base.get_path_name()}")
 
 
-def grass_types():
+def clump_material(path, tip_a, tip_b):
+    """Plain stylized grass: root to tip colour ramp along UV.y, a tip colour per clump
+    (PerInstanceRandom), the engine's simple grass wind weighted by height, no textures."""
+    m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("two_sided", True)
+    m.set_editor_property("used_with_instanced_static_meshes", True)
+    tc = node(m, unreal.MaterialExpressionTextureCoordinate, -1400, 0)
+    v = node(m, unreal.MaterialExpressionComponentMask, -1250, 0, g=True)
+    wire(m, tc, v)
+    rnd = node(m, unreal.MaterialExpressionPerInstanceRandom, -1400, 300)
+    a = node(m, unreal.MaterialExpressionConstant3Vector, -1250, 200, constant=unreal.LinearColor(*tip_a, 1))
+    b = node(m, unreal.MaterialExpressionConstant3Vector, -1250, 350, constant=unreal.LinearColor(*tip_b, 1))
+    tip = node(m, unreal.MaterialExpressionLinearInterpolate, -1000, 250)
+    wire(m, a, tip, "A")
+    wire(m, b, tip, "B")
+    wire(m, rnd, tip, "Alpha")
+    root = node(m, unreal.MaterialExpressionConstant3Vector, -1000, 50, constant=unreal.LinearColor(*CLUMP_ROOT, 1))
+    ramp = node(m, unreal.MaterialExpressionPower, -1000, -100, const_exponent=0.6)
+    wire(m, v, ramp, "Base")
+    col = node(m, unreal.MaterialExpressionLinearInterpolate, -700, 100)
+    wire(m, root, col, "A")
+    wire(m, tip, col, "B")
+    wire(m, ramp, col, "Alpha")
+    mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(scalar(m, 0.85, -700, 300), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(scalar(m, 0.0, -700, 400), "", unreal.MaterialProperty.MP_SPECULAR)
+    wind = node(m, unreal.MaterialExpressionMaterialFunctionCall, -700, 600)
+    wind.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions01/WindFunctions/SimpleGrassWind"))
+    wire(m, scalar(m, 0.35, -1000, 550), wind, "WindIntensity")
+    wire(m, v, wind, "WindWeight")
+    wire(m, scalar(m, 0.6, -1000, 700), wind, "WindSpeed")
+    mel.connect_material_property(wind, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    mel.recompile_material(m)
+    return m
+
+
+def clump_meshes(info):
+    out = {}
+    for kind, files in info.get("grass_clumps", {}).items():
+        verts, tris, uvs = (os.path.join(DATA, f) for f in files)
+        mat = clump_material(f"{MATS}/M_Grass_{kind}", *CLUMP_TIPS[kind])
+        mesh = unreal.WorldTools.mesh_from_buffers(verts, tris, f"{MATS}/SM_Grass_{kind}", mat, 1000.0, uvs)
+        eal.save_loaded_asset(mesh)
+        out[f"clump:{kind}"] = mesh
+    return out
+
+
+def grass_types(clumps):
     out = {}
     for layer, kinds in GRASS.items():
         varieties = []
         for folder, variants, density, scale, cull_m in kinds:
-            meshes = [m for m in (load(f"{PLANTS}/{folder}_Var{v}") for v in variants) if m]
+            if folder.startswith("clump:"):
+                meshes = [clumps[folder]] if folder in clumps else []
+            else:
+                meshes = [m for m in (load(f"{PLANTS}/{folder}_Var{v}") for v in variants) if m]
             for mesh in meshes:
                 allow_instancing(mesh)
                 g = unreal.GrassVariety()
@@ -259,28 +338,76 @@ def grass_types():
     return out
 
 
-def road_material(path):
-    """Asphalt projected from above in world space (the road meshes' own UVs stretch
-    along each 10 m piece)."""
-    b, n, o = (load(f"{MS}/{ROAD_SURFACE}_{c}") for c in ("B", "N", "ORM"))
-    if not (b and n and o):
+def road_material(path, half_width_m, shoulder_m):
+    """The road ribbon: asphalt in the middle with a worn, uneven edge, the landscape's dirt on
+    the shoulders (same texture and tiling as its Dirt layer, so they meet without a seam),
+    and the outer shoulder dithered out into the landscape. Textures are projected from above
+    in world space; the ribbon's U (0..1 across) only says where across the road a pixel is."""
+    asphalt = [load(f"{MS}/{ROAD_SURFACE}_{c}") for c in ("B", "N", "ORM")]
+    dirt = [load(f"{MS}/{SURFACES['Dirt']}_{c}") for c in ("B", "N", "ORM")]
+    if not all(asphalt) or not all(dirt):
         return plain_material(path, (0.05, 0.05, 0.05), 0.75)
     m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
-    wp = mel.create_material_expression(m, unreal.MaterialExpressionWorldPosition, -1400, 0)
-    xy = mel.create_material_expression(m, unreal.MaterialExpressionComponentMask, -1250, 0)
-    xy.set_editor_property("r", True)
-    xy.set_editor_property("g", True)
-    mel.connect_material_expressions(wp, "", xy, "")
-    sc = mel.create_material_expression(m, unreal.MaterialExpressionMultiply, -1100, 0)
-    sc.set_editor_property("const_b", 1.0 / 400.0)
-    mel.connect_material_expressions(xy, "", sc, "A")
-    bt = tex_sample(m, b, "colour", sc, -800, -200)
-    nt = tex_sample(m, n, "normal", sc, -800, 100)
-    ot = tex_sample(m, o, "masks", sc, -800, 400)
-    mel.connect_material_property(bt, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(nt, "RGB", unreal.MaterialProperty.MP_NORMAL)
-    mel.connect_material_property(ot, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
-    mel.connect_material_property(ot, "G", unreal.MaterialProperty.MP_ROUGHNESS)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    m.set_editor_property("two_sided", True)
+    full = half_width_m + shoulder_m
+    edge_u = shoulder_m / (2 * full)          # where the asphalt starts, in U from either side
+
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -2400, 0)
+    xy = node(m, unreal.MaterialExpressionComponentMask, -2250, 0, r=True, g=True)
+    wire(m, wp, xy)
+    uv_road = node(m, unreal.MaterialExpressionMultiply, -2100, -100, const_b=1.0 / 400.0)
+    wire(m, xy, uv_road, "A")
+    uv_dirt = node(m, unreal.MaterialExpressionMultiply, -2100, 100, const_b=1.0 / (NEAR_TILE_M["Dirt"] * 100.0))
+    wire(m, xy, uv_dirt, "A")
+    a_s = [tex_sample(m, t, k, uv_road, -1800, -600 + 200 * i) for i, (t, k) in enumerate(zip(asphalt, ("colour", "normal", "masks")))]
+    d_s = [tex_sample(m, t, k, uv_dirt, -1800, 100 + 200 * i) for i, (t, k) in enumerate(zip(dirt, ("colour", "normal", "masks")))]
+
+    # distance from the nearer side, in U
+    tc = node(m, unreal.MaterialExpressionTextureCoordinate, -2400, 700)
+    u = node(m, unreal.MaterialExpressionComponentMask, -2250, 700, r=True)
+    wire(m, tc, u)
+    one_minus = node(m, unreal.MaterialExpressionOneMinus, -2100, 800)
+    wire(m, u, one_minus)
+    side = node(m, unreal.MaterialExpressionMin, -1950, 700)
+    wire(m, u, side, "A")
+    wire(m, one_minus, side, "B")
+    # a worn edge: the dirt's own brightness pushes the asphalt's border in and out a little
+    wobble = node(m, unreal.MaterialExpressionMultiply, -1700, 900, const_b=edge_u * 0.5)
+    wire(m, d_s[0], wobble, "A", "R")
+    edge = node(m, unreal.MaterialExpressionSubtract, -1550, 750)
+    wire(m, side, edge, "A")
+    wire(m, wobble, edge, "B")
+    ramp = node(m, unreal.MaterialExpressionSubtract, -1400, 750, const_b=edge_u * 0.8)
+    wire(m, edge, ramp, "A")
+    scale = node(m, unreal.MaterialExpressionMultiply, -1250, 750, const_b=1.0 / (edge_u * 0.4))
+    wire(m, ramp, scale, "A")
+    t_asphalt = node(m, unreal.MaterialExpressionSaturate, -1100, 750)
+    wire(m, scale, t_asphalt)
+
+    for k, (prop, out) in enumerate(((unreal.MaterialProperty.MP_BASE_COLOR, "RGB"),
+                                     (unreal.MaterialProperty.MP_NORMAL, "RGB"))):
+        mix = node(m, unreal.MaterialExpressionLinearInterpolate, -700, -300 + 300 * k)
+        wire(m, d_s[k], mix, "A", out)
+        wire(m, a_s[k], mix, "B", out)
+        wire(m, t_asphalt, mix, "Alpha")
+        mel.connect_material_property(mix, "", prop)
+    for ch, prop in (("R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION), ("G", unreal.MaterialProperty.MP_ROUGHNESS)):
+        mix = node(m, unreal.MaterialExpressionLinearInterpolate, -700, 300 + (0 if ch == "R" else 150))
+        wire(m, d_s[2], mix, "A", ch)
+        wire(m, a_s[2], mix, "B", ch)
+        wire(m, t_asphalt, mix, "Alpha")
+        mel.connect_material_property(mix, "", prop)
+
+    # the outer half of the shoulder dithers out into the landscape
+    fade = node(m, unreal.MaterialExpressionMultiply, -1100, 1000, const_b=1.0 / (edge_u * 0.5))
+    wire(m, side, fade, "A")
+    fade_s = node(m, unreal.MaterialExpressionSaturate, -950, 1000)
+    wire(m, fade, fade_s)
+    dither = node(m, unreal.MaterialExpressionMaterialFunctionCall, -800, 1000)
+    dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
+    wire(m, fade_s, dither, "Alpha Threshold")
+    mel.connect_material_property(dither, "", unreal.MaterialProperty.MP_OPACITY_MASK)
     mel.recompile_material(m)
     return m
 
@@ -340,6 +467,14 @@ def paint(ls, layers, folder, subdir="layers"):
 
 
 def road(info, material):
+    """The ribbon the rider sees, and the RideRoute the rider follows (it draws no road
+    itself here)."""
+    verts, tris, uvs = (os.path.join(DATA, f) for f in info["road_mesh"])
+    mesh = unreal.WorldTools.mesh_from_buffers(verts, tris, f"{ASSETS}/Road", material, 1000.0, uvs)
+    eal.save_loaded_asset(mesh)
+    a = actors.spawn_actor_from_object(mesh, unreal.Vector(0, 0, 0))
+    a.set_actor_label("Road")
+
     pts = []
     with open(os.path.join(DATA, info["road"])) as f:
         next(f)
@@ -349,8 +484,7 @@ def road(info, material):
                 pts.append(unreal.Vector(float(x), float(y), float(z)))
     r = actors.spawn_actor_from_class(unreal.RideRoute, unreal.Vector(0, 0, 0))
     r.set_actor_label("RideRoute")
-    r.set_editor_property("road_width", info["road_half_width_m"] * 200.0)
-    r.set_editor_property("road_material", material)
+    r.set_editor_property("road_mesh", None)
     r.set_points(pts, True)
     log(f"road: {len(pts)} spline points")
 
@@ -366,12 +500,34 @@ def water(info, material):
     log("water")
 
 
+TREES = "/Game/Riverlands/Trees"   # made by riverlands_trees.py
+TREE_MODELS = {   # species in trees.csv: models (SM_<name>), placeholders where none exist yet
+    "broadleaf": ["Broadleaf_A", "Broadleaf_B", "Broadleaf_C"],
+    "birch": ["Birch_A", "Birch_B"],
+    "pine": ["Pine_A", "Pine_B"],
+    "spruce": ["Spruce_A", "Spruce_B"],
+    "twisted": ["Twisted_A", "Twisted_B"],
+    "dead": ["Broadleaf_C"],
+}
+
+
 def trees(info):
     t = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
     t.set_actor_label("Trees")
     t.set_editor_property("csv_file", os.path.join(DATA, info["trees"]))
+    species = t.get_editor_property("species")
+    found = []
+    for name, models in TREE_MODELS.items():
+        meshes = [m for m in (load(f"{TREES}/SM_{x}") for x in models) if m]
+        if name in species and meshes:
+            sp = species[name]
+            sp.set_editor_property("meshes", meshes)
+            sp.set_editor_property("keep_proportions", True)
+            species[name] = sp
+            found.append(f"{name} {len(meshes)}")
+    t.set_editor_property("species", species)
     t.rebuild()
-    log(f"trees: {t.get_tree_count()}")
+    log(f"trees: {t.get_tree_count()} (models: {', '.join(found) or 'none, placeholders'})")
 
 
 def main():
@@ -382,12 +538,12 @@ def main():
     aim_sun(info)
     global CORE_STEP_M
     CORE_STEP_M = info["core"]["step_m"]
-    ground = megascans_ground(f"{MATS}/M_Ground", info["layers"], grass_types())
+    ground = megascans_ground(f"{MATS}/M_Ground", info["layers"], grass_types(clump_meshes(info)))
     core = make_landscape(info["core"], ground, "Landscape_Core")
     paint(core, info["layers"], f"{ASSETS}/Layers")
     far = make_landscape(info["far"], ground, "Landscape_Far")
     paint(far, info["layers"], f"{ASSETS}/Layers", info["far_layers_dir"])
-    road(info, road_material(f"{MATS}/M_Road"))
+    road(info, road_material(f"{MATS}/M_Road", info["road_half_width_m"], info["road_shoulder_m"]))
     water(info, plain_material(f"{MATS}/M_Water", (0.01, 0.03, 0.04), 0.03, 1.0))
     trees(info)
     levels.save_current_level()

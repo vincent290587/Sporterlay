@@ -55,7 +55,8 @@ void ATreeField::Rebuild()
 
 	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
 	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	TMap<FName, TArray<FTransform>> Placed;
+	TMap<UStaticMesh*, TArray<FTransform>> Placed;
+	TMap<UStaticMesh*, FName> SpeciesOf;
 	for (int32 i = 1; i < Lines.Num(); ++i)
 	{
 		TArray<FString> F;
@@ -70,7 +71,18 @@ void ATreeField::Rebuild()
 		{
 			continue;
 		}
-		UStaticMesh* Mesh = S->Mesh ? S->Mesh.Get() : (Name == TEXT("pine") || Name == TEXT("spruce") ? Cone : Sphere);
+		const FVector Ground(FCString::Atod(*F[0]), FCString::Atod(*F[1]), FCString::Atod(*F[2]));
+		UStaticMesh* Mesh = nullptr;
+		if (S->Meshes.Num() > 0)
+		{
+			const uint32 Hash = HashCombine(GetTypeHash(FMath::FloorToInt(Ground.X)), GetTypeHash(FMath::FloorToInt(Ground.Y)));
+			Mesh = S->Meshes[Hash % S->Meshes.Num()];
+		}
+		const bool bPlaceholder = !Mesh;
+		if (bPlaceholder)
+		{
+			Mesh = Name == TEXT("pine") || Name == TEXT("spruce") ? Cone : Sphere;
+		}
 		if (!Mesh)
 		{
 			continue;
@@ -80,21 +92,21 @@ void ATreeField::Rebuild()
 		const double K = FCString::Atod(*F[4]);
 		const double H = S->SizeM.Y * 100.0 * K;
 		const double SZ = H / FMath::Max(Size.Z, 1.0);
-		const double SXY = S->bKeepProportions ? SZ : S->SizeM.X * 100.0 * K / FMath::Max(FMath::Max(Size.X, Size.Y), 1.0);
+		const bool bKeep = S->bKeepProportions && !bPlaceholder;
+		const double SXY = bKeep ? SZ : S->SizeM.X * 100.0 * K / FMath::Max(FMath::Max(Size.X, Size.Y), 1.0);
 		const FVector Scale(SXY, SXY, SZ);
-		const FVector Ground(FCString::Atod(*F[0]), FCString::Atod(*F[1]), FCString::Atod(*F[2]));
 		// the mesh's lowest point on the ground, minus the sink
 		const FVector Loc = Ground + FVector(0.0, 0.0, -B.Min.Z * SZ - S->SinkM * 100.0);
-		Placed.FindOrAdd(Name).Add(FTransform(FRotator(0.0, FCString::Atod(*F[6]), 0.0), Loc - GetActorLocation(), Scale));
+		Placed.FindOrAdd(Mesh).Add(FTransform(FRotator(0.0, FCString::Atod(*F[6]), 0.0), Loc - GetActorLocation(), Scale));
+		SpeciesOf.Add(Mesh, Name);
 	}
 
-	for (TPair<FName, TArray<FTransform>>& It : Placed)
+	for (TPair<UStaticMesh*, TArray<FTransform>>& It : Placed)
 	{
-		const FTreeSpecies& S = Species[It.Key];
-		UStaticMesh* Mesh = S.Mesh ? S.Mesh.Get() : (It.Key == TEXT("pine") || It.Key == TEXT("spruce") ? Cone : Sphere);
-		UHierarchicalInstancedStaticMeshComponent* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Trees_%s"), *It.Key.ToString()));
+		const FString Label = FString::Printf(TEXT("Trees_%s_%s"), *SpeciesOf[It.Key].ToString(), *It.Key->GetName());
+		UHierarchicalInstancedStaticMeshComponent* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *Label);
 		C->SetMobility(EComponentMobility::Static);
-		C->SetStaticMesh(Mesh);
+		C->SetStaticMesh(It.Key);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(bCastShadows);
 		C->SetCullDistances(0, CullDistance);
@@ -103,7 +115,7 @@ void ATreeField::Rebuild()
 		C->RegisterComponent();
 		C->AddInstances(It.Value, false, false);
 		Parts.Add(C);
-		UE_LOG(LogTreeField, Log, TEXT("%s: %d trees"), *It.Key.ToString(), It.Value.Num());
+		UE_LOG(LogTreeField, Log, TEXT("%s: %d trees"), *Label, It.Value.Num());
 	}
 	Modify();
 }

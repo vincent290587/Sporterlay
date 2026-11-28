@@ -1,7 +1,7 @@
 // Trees from a generated list (tools/riverlands_prep.py writes trees.csv: X,Y,Z in cm,
 // Species, Scale, Hue, Yaw), one instanced mesh component per species. Rebuild (or the
 // build script) reads the file; the instances are saved with the level, so the game
-// doesn't need the file. Swap a species' mesh and rebuild to change how it looks.
+// doesn't need the file. Swap a species' meshes and rebuild to change how it looks.
 
 #pragma once
 
@@ -17,9 +17,10 @@ struct FTreeSpecies
 {
 	GENERATED_BODY()
 
-	// None: a placeholder (cone for conifers, sphere otherwise)
+	// Models to pick from (by position, so a rebuild gives the same trees); empty: a
+	// placeholder (cone for conifers, sphere otherwise)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
-	TObjectPtr<UStaticMesh> Mesh;
+	TArray<TObjectPtr<UStaticMesh>> Meshes;
 
 	// Size in m of a tree with Scale 1 (width, height); the mesh is stretched to it.
 	// For real tree models set bKeepProportions and only the height counts.

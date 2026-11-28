@@ -14,10 +14,10 @@
 DEFINE_LOG_CATEGORY_STATIC(LogWorldTools, Log, All);
 
 UStaticMesh* UWorldTools::MeshFromBuffers(const FString& VertsFile, const FString& TrisFile, const FString& AssetPath,
-	UMaterialInterface* Material, float UVTileCm)
+	UMaterialInterface* Material, float UVTileCm, const FString& UVsFile)
 {
 #if WITH_EDITOR
-	TArray<uint8> VertBytes, TriBytes;
+	TArray<uint8> VertBytes, TriBytes, UVBytes;
 	if (!FFileHelper::LoadFileToArray(VertBytes, *VertsFile) || !FFileHelper::LoadFileToArray(TriBytes, *TrisFile))
 	{
 		UE_LOG(LogWorldTools, Error, TEXT("Can't read %s or %s"), *VertsFile, *TrisFile);
@@ -25,6 +25,12 @@ UStaticMesh* UWorldTools::MeshFromBuffers(const FString& VertsFile, const FStrin
 	}
 	const int32 NumVerts = VertBytes.Num() / (3 * sizeof(float));
 	const int32 NumTris = TriBytes.Num() / (3 * sizeof(int32));
+	if (!UVsFile.IsEmpty() && (!FFileHelper::LoadFileToArray(UVBytes, *UVsFile) || UVBytes.Num() < NumVerts * 2 * int32(sizeof(float))))
+	{
+		UE_LOG(LogWorldTools, Error, TEXT("Can't read %d UVs from %s"), NumVerts, *UVsFile);
+		return nullptr;
+	}
+	const float* UV = UVBytes.Num() ? reinterpret_cast<const float*>(UVBytes.GetData()) : nullptr;
 	const float* V = reinterpret_cast<const float*>(VertBytes.GetData());
 	const int32* T = reinterpret_cast<const int32*>(TriBytes.GetData());
 
@@ -50,7 +56,7 @@ UStaticMesh* UWorldTools::MeshFromBuffers(const FString& VertsFile, const FStrin
 		Normals[Inst] = FVector3f::UpVector;
 		Tangents[Inst] = FVector3f::ForwardVector;
 		Signs[Inst] = 1.0f;
-		UVs.Set(Inst, 0, FVector2f(P.X / UVTileCm, P.Y / UVTileCm));
+		UVs.Set(Inst, 0, UV ? FVector2f(UV[2 * i], UV[2 * i + 1]) : FVector2f(P.X / UVTileCm, P.Y / UVTileCm));
 		Instances.Add(Inst);
 	}
 	const FPolygonGroupID Group = Desc.CreatePolygonGroup();

@@ -13,7 +13,8 @@ world/godot/docs/riverlands-generation.md); this only resamples it for Unreal:
 - far landscape: 4033 x 4033 at 5 m (+-10080 m) for the horizon, sunk under the core;
 - paint layers (8-bit weights that sum to 255): Grass, Forest, Heath, Wet, Rock, Scree,
   Dirt, Snow for the core; Grass, Forest, Rock, Snow for the far land;
-- road, trees and water in Unreal coordinates.
+- road (centre line and a ribbon mesh with shoulders), trees, water and stylized grass
+  clump meshes in Unreal coordinates.
 
 Coordinates: Godot (x, y up, z) -> Unreal (X = x, Y = z, Z = y), metres -> cm. Godot's
 x, z, y is a left-handed triple like Unreal's X, Y, Z, so nothing is mirrored. A heightmap
@@ -305,6 +306,89 @@ def to_u8_weights(w):
     return {k: v.astype(np.uint8) for k, v in out.items()}
 
 
+ROAD_SHOULDER = 0.6   # m of shoulder each side, where asphalt gives way to dirt and fades out
+SHOULDER_DROP = 0.06  # m the shoulder's outer edge sits under the road (still over the ground)
+
+
+def road_ribbon(out, road, half_width):
+    """The road as one flat ribbon (cm, Unreal axes): 4 vertices across each point, the outer
+    ones at the shoulder's edge. U runs 0..1 across (the material blends asphalt to dirt and
+    fades out by it), V is metres along."""
+    pts = road[:, :3]
+    n = len(pts)
+    ahead = np.roll(pts, -1, axis=0) - np.roll(pts, 1, axis=0)
+    dx, dz = ahead[:, 0], ahead[:, 2]
+    length = np.hypot(dx, dz)
+    rx, rz = dz / length, -dx / length          # to the right of the direction of travel
+    full = half_width + ROAD_SHOULDER
+    across = [(-full, -SHOULDER_DROP), (-half_width, 0.0), (half_width, 0.0), (full, -SHOULDER_DROP)]
+    seg = np.hypot(np.diff(pts[:, 0], append=pts[:1, 0]), np.diff(pts[:, 2], append=pts[:1, 2]))
+    along = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+    verts, uvs = [], []
+    for k in range(n):
+        x, y, z = pts[k]
+        for off, drop in across:
+            gx, gz = x + rx[k] * off, z + rz[k] * off
+            verts.append((gx * 100, gz * 100, (y + drop) * 100))
+            uvs.append(((off + full) / (2 * full), along[k]))
+    tris = []
+    for k in range(n):   # a closed loop: the last row joins the first
+        a, b = 4 * k, 4 * ((k + 1) % n)
+        for c in range(3):
+            # Unreal's front faces are clockwise seen from above (x right, y down the screen)
+            tris += [(a + c, b + c, a + c + 1), (a + c + 1, b + c, b + c + 1)]
+    np.asarray(verts, dtype="<f4").tofile(out / "road_verts.f32")
+    np.asarray(uvs, dtype="<f4").tofile(out / "road_uvs.f32")
+    np.asarray(tris, dtype="<i4").tofile(out / "road_tris.i32")
+
+
+# stylized grass clumps (cm): blades, height range m, blade width m, segments, lean
+GRASS_KINDS = {
+    "short": (14, (0.15, 0.35), 0.030, 2, 0.15),
+    "average": (10, (0.35, 0.75), 0.022, 3, 0.25),
+    "tall": (9, (0.9, 1.4), 0.016, 4, 0.35),
+}
+
+
+def grass_clumps(out, seed):
+    """One clump mesh per kind: tapered, curving blades from a small patch. UV.y runs 0 at the
+    root to 1 at the tip (the material's colour ramp and wind weight), UV.x across the blade."""
+    rng = np.random.default_rng(seed + 1300)
+    for kind, (blades, hr, width, segs, lean) in GRASS_KINDS.items():
+        verts, uvs, tris = [], [], []
+        for _ in range(blades):
+            r, a = 0.12 * math.sqrt(rng.random()), rng.uniform(0, 2 * math.pi)
+            bx, by = r * math.cos(a), r * math.sin(a)
+            yaw = rng.uniform(0, 2 * math.pi)
+            dx, dy = math.cos(yaw), math.sin(yaw)          # the way the blade faces
+            px, py = -dy, dx                               # across it
+            h = rng.uniform(*hr)
+            bend = lean * rng.uniform(0.5, 1.2) * h
+            first = len(verts)
+            for k in range(segs + 1):
+                t = k / segs
+                w = width * (1 - t) ** 0.8 if k < segs else 0.0
+                cx = bx + dx * bend * t * t
+                cy = by + dy * bend * t * t
+                z = h * t * (1 - 0.15 * t * t)
+                if k < segs:
+                    verts += [((cx - px * w / 2) * 100, (cy - py * w / 2) * 100, z * 100),
+                              ((cx + px * w / 2) * 100, (cy + py * w / 2) * 100, z * 100)]
+                    uvs += [(0.0, t), (1.0, t)]
+                else:
+                    verts.append((cx * 100, cy * 100, z * 100))
+                    uvs.append((0.5, 1.0))
+            for k in range(segs - 1):
+                a0 = first + 2 * k
+                tris += [(a0, a0 + 2, a0 + 1), (a0 + 1, a0 + 2, a0 + 3)]
+            tip = first + 2 * segs
+            a0 = first + 2 * (segs - 1)
+            tris.append((a0, tip, a0 + 1))
+        np.asarray(verts, dtype="<f4").tofile(out / f"grass_{kind}_verts.f32")
+        np.asarray(uvs, dtype="<f4").tofile(out / f"grass_{kind}_uvs.f32")
+        np.asarray(tris, dtype="<i4").tofile(out / f"grass_{kind}_tris.i32")
+
+
 def sample_core(h, xs, x, z):
     return bilinear(h, xs[0], CORE_STEP, np.asarray(x), np.asarray(z), points=True)
 
@@ -367,6 +451,9 @@ def main():
         for x, y, z, b in road:
             f.write(f"{x * 100:.1f},{z * 100:.1f},{y * 100:.1f},{int(b)}\n")
 
+    road_ribbon(out, road, meta["road_half_width"])
+    grass_clumps(out, seed)
+
     # trees on the final 1 m ground
     trees = np.genfromtxt(ex / "trees.csv", delimiter=",", names=True, dtype=None, encoding="utf-8")
     tz = sample_core(h, xs, trees["x"], trees["z"])
@@ -399,7 +486,9 @@ def main():
                 "scale": [FAR_STEP * 100, FAR_STEP * 100, zscale],
                 "sections_per_component": 2, "quads_per_section": 63},
         "layers": LAYERS, "far_layers_dir": "far_layers",
-        "road": "road.csv", "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
+        "road": "road.csv", "road_mesh": ["road_verts.f32", "road_tris.i32", "road_uvs.f32"],
+        "road_shoulder_m": ROAD_SHOULDER,
+        "grass_clumps": {k: [f"grass_{k}_verts.f32", f"grass_{k}_tris.i32", f"grass_{k}_uvs.f32"] for k in GRASS_KINDS}, "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
         "trees": "trees.csv", "tree_count": int(len(trees)),
         "water_verts": "water_verts.f32", "water_tris": "water_tris.i32",
         "sun_pitch": meta["sun_pitch"], "sun_yaw": meta["sun_yaw"],
