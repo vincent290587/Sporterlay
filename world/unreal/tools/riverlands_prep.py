@@ -156,6 +156,36 @@ def fbm(xs, ys, cell, octaves, seed):
     return out / total
 
 
+WORLD0 = -10500.0       # lattice origin for noise that must match between the core and far grids
+CRAG_M = 38.0           # height of the ridged detail on full mountain ground
+CRAG_CELLS = (360.0, 170.0, 80.0, 38.0, 18.0)
+
+
+def world_noise(xs, cell, seed):
+    """value_noise on a lattice anchored at WORLD0, so two grids get the same field."""
+    rng = np.random.default_rng(seed)
+    g = int(math.ceil(2 * -WORLD0 / cell)) + 3
+    return bilinear_smooth(rng.uniform(-1.0, 1.0, (g, g)), xs, xs, WORLD0, WORLD0, cell)
+
+
+def crags(xs, h, step, seed):
+    """Ridged detail for mountain ground: Godot's base land is a 20 m grid, so from the road
+    the ranges were smooth clay with no crests or gullies under 20 m. Sharp crests and
+    V-shaped gullies (1 - |noise|, squared), weighted by slope and height so valley floors,
+    meadows and the road stay as they are."""
+    gy, gx = np.gradient(h, step)
+    slope = np.sqrt(gx * gx + gy * gy)
+    mask = np.maximum(smoothstep(0.2, 0.65, slope), smoothstep(250.0, 550.0, h)) * smoothstep(60.0, 180.0, h)
+    del gx, gy, slope
+    out, amp, total = np.zeros(h.shape), 1.0, 0.0
+    for k, cell in enumerate(CRAG_CELLS):
+        r = 1.0 - np.abs(world_noise(xs, cell, seed + 1500 + k))
+        out += amp * (r * r - 0.45)   # ~zero mean, so the land keeps its height overall
+        total += amp
+        amp *= 0.55
+    return out / total * CRAG_M * mask
+
+
 def to_u16(h, zmin, zmax):
     return np.clip(np.round((h - zmin) / (zmax - zmin) * 65535.0), 0, 65535).astype(np.uint16)
 
@@ -203,7 +233,7 @@ def add_relief(h, xs, dw, road_d, seed):
     """Fine relief under 5 m that the Godot grid can't hold, kept off the road and the water."""
     keep = smoothstep(6.0, 20.0, road_d) * smoothstep(4.0, 16.0, dw)
     relief = fbm(xs, xs, 24.0, 4, seed + 900) * 0.45 + fbm(xs, xs, 6.0, 2, seed + 950) * 0.08
-    return h + relief * keep
+    return h + (relief + crags(xs, h, CORE_STEP, seed)) * keep
 
 
 def carve_road(h, xs, road, half_width):
@@ -446,6 +476,7 @@ def main():
     far_half = (FAR_N - 1) * FAR_STEP / 2.0
     fxs = np.linspace(-far_half, far_half, FAR_N)
     hf = cubic2d(far, -meta["far"], meta["far_step"], fxs)
+    hf += crags(fxs, hf, FAR_STEP, seed)
     fedge = np.maximum(np.abs(fxs)[None, :], np.abs(fxs)[:, None])
     hf -= FAR_SINK * (1 - smoothstep(core_half - 8.0, core_half - 1.0, fedge))
 

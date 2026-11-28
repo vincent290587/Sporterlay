@@ -462,6 +462,37 @@ def post_process():
     log(f"post process: exposure {EXPOSURE_BIAS:+} EV, bloom {BLOOM}")
 
 
+AERIAL_PERSPECTIVE = 4.0   # x the real atmosphere: at 1.0 ranges 10 km off kept full contrast
+FOG = {"fog_density": 0.006, "fog_height_falloff": 0.06, "start_distance": 1500.0,
+       "fog_max_opacity": 0.85}   # thin haze in the valleys that thickens with distance
+FOG_Z_CM = 10000.0                # fog density is measured from here (valley floors ~0-200 m)
+
+
+def set_props(obj, props):
+    done = []
+    for k, v in props.items():
+        try:
+            obj.set_editor_property(k, v)
+            done.append(k)
+        except Exception as e:   # names move between engine versions; leave that one at its default
+            log(f"  {obj.get_name()}: no {k} ({e})")
+    return done
+
+
+def atmosphere():
+    """Distance haze: the sky atmosphere's aerial perspective blues and flattens far ridges,
+    the height fog adds a little murk low down."""
+    for a in actors.get_all_level_actors():
+        if isinstance(a, unreal.SkyAtmosphere):
+            set_props(a.get_component_by_class(unreal.SkyAtmosphereComponent),
+                      {"aerial_pespective_view_distance_scale": AERIAL_PERSPECTIVE})
+        elif isinstance(a, unreal.ExponentialHeightFog):
+            loc = a.get_actor_location()
+            a.set_actor_location(unreal.Vector(loc.x, loc.y, FOG_Z_CM), False, False)
+            set_props(a.get_component_by_class(unreal.ExponentialHeightFogComponent), FOG)
+    log(f"atmosphere: aerial perspective x{AERIAL_PERSPECTIVE}, fog {FOG['fog_density']}")
+
+
 def aim_sun(info):
     # Godot's sun_dir points towards the sun; the light shines the other way
     d = info["sun_dir_unreal"]
@@ -573,6 +604,7 @@ def main():
     new_level()
     aim_sun(info)
     post_process()
+    atmosphere()
     global CORE_STEP_M
     CORE_STEP_M = info["core"]["step_m"]
     ground = megascans_ground(f"{MATS}/M_Ground", info["layers"], grass_types(clump_meshes(info)))
