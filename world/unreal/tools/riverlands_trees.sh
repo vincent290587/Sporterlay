@@ -1,6 +1,7 @@
 #!/bin/sh
 # Grows and exports the Riverlands tree models (riverlands_trees.py), one editor run per model
-# so a model that runs out of memory only loses itself; each run is capped at 40 GB.
+# so a model that runs out of memory only loses itself; each run is capped at 40 GB (without
+# r.Nanite.Foliage the export bakes every needle cluster into the mesh and conifers need 40-55 GB).
 # Usage: tools/riverlands_trees.sh [model ...]   (default: all)
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROJECT="$HERE/../SporterlayWorld/SporterlayWorld.uproject"
