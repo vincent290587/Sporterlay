@@ -52,6 +52,16 @@ On the pawn (place one in the level to edit it, or subclass it in Blueprint): `E
 
 ## Running on the ride PC
 
+The Megascans (`Content/Fab`, licensed, not in the public repo) and the built Riverlands level
+and trees (`Content/Riverlands`, git-ignored) travel as a zip, ~1.3 GB:
+
+    python tools/bundle_content.py --bundle riverlands-content.zip     # on the dev box
+    python tools/bundle_content.py --unbundle riverlands-content.zip   # on the ride PC
+
+The ride PC's engine must be the same version as the one that built the content (assets saved
+by a newer engine won't load in an older one), with `r.Nanite.Foliage=1` from
+`DefaultEngine.ini` for the trees.
+
 Package with *Platforms → Windows → Package Project*. The game runs in borderless windowed
 fullscreen (`DefaultGameUserSettings.ini`). Keep it that way: exclusive fullscreen would
 cover Sporterlay's always-on-top HUD.
