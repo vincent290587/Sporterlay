@@ -399,11 +399,17 @@ def road_material(path, half_width_m, shoulder_m):
         wire(m, t_asphalt, mix, "Alpha")
         mel.connect_material_property(mix, "", prop)
 
-    # the outer half of the shoulder dithers out into the landscape
-    fade = node(m, unreal.MaterialExpressionMultiply, -1100, 1000, const_b=1.0 / (edge_u * 0.5))
+    # the outer half of the shoulder dithers out into the landscape, along a ragged line: the
+    # dirt's brightness scales the distance, so darker patches end sooner
+    fade = node(m, unreal.MaterialExpressionMultiply, -1250, 1000, const_b=1.0 / (edge_u * 0.6))
     wire(m, side, fade, "A")
+    rag = node(m, unreal.MaterialExpressionAdd, -1250, 1150, const_b=0.4)
+    wire(m, d_s[0], rag, "A", "R")
+    ragged = node(m, unreal.MaterialExpressionMultiply, -1100, 1050)
+    wire(m, fade, ragged, "A")
+    wire(m, rag, ragged, "B")
     fade_s = node(m, unreal.MaterialExpressionSaturate, -950, 1000)
-    wire(m, fade, fade_s)
+    wire(m, ragged, fade_s)
     dither = node(m, unreal.MaterialExpressionMaterialFunctionCall, -800, 1000)
     dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
     wire(m, fade_s, dither, "Alpha Threshold")
@@ -474,6 +480,8 @@ def road(info, material):
     eal.save_loaded_asset(mesh)
     a = actors.spawn_actor_from_object(mesh, unreal.Vector(0, 0, 0))
     a.set_actor_label("Road")
+    # it lies a few cm over the ground: its own shadow there drew a dark line along the edge
+    a.static_mesh_component.set_editor_property("cast_shadow", False)
 
     pts = []
     with open(os.path.join(DATA, info["road"])) as f:

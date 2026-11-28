@@ -306,35 +306,51 @@ def to_u8_weights(w):
     return {k: v.astype(np.uint8) for k, v in out.items()}
 
 
-ROAD_SHOULDER = 0.6   # m of shoulder each side, where asphalt gives way to dirt and fades out
-SHOULDER_DROP = 0.06  # m the shoulder's outer edge sits under the road (still over the ground)
+ROAD_SHOULDER = 1.2   # m of shoulder each side, where asphalt gives way to dirt and fades out
+SHOULDER_DROP = 0.03  # m the inner shoulder sits under the road surface
+DRAPE = 0.04          # m the shoulder's outer half sits over the ground
 
 
-def road_ribbon(out, road, half_width):
-    """The road as one flat ribbon (cm, Unreal axes): 4 vertices across each point, the outer
-    ones at the shoulder's edge. U runs 0..1 across (the material blends asphalt to dirt and
+def road_ribbon(out, road, half_width, h, xs):
+    """The road as one ribbon (cm, Unreal axes): 6 vertices across each point. The asphalt is
+    flat at the road height; the shoulders step down a little and their outer half is draped
+    onto the final 1 m ground, so the ribbon's edge meets the landscape without a lip or a gap
+    (bridges keep a flat shoulder). U runs 0..1 across (the material blends asphalt to dirt and
     fades out by it), V is metres along."""
     pts = road[:, :3]
+    bridge = road[:, 3] > 0
     n = len(pts)
     ahead = np.roll(pts, -1, axis=0) - np.roll(pts, 1, axis=0)
     dx, dz = ahead[:, 0], ahead[:, 2]
     length = np.hypot(dx, dz)
     rx, rz = dz / length, -dx / length          # to the right of the direction of travel
     full = half_width + ROAD_SHOULDER
-    across = [(-full, -SHOULDER_DROP), (-half_width, 0.0), (half_width, 0.0), (full, -SHOULDER_DROP)]
+    mid = half_width + ROAD_SHOULDER * 0.5
+    # offset across, and how much of the ground it follows (0 = road height - drop, 1 = ground)
+    across = [(-full, 1.0), (-mid, 0.5), (-half_width, 0.0), (half_width, 0.0), (mid, 0.5), (full, 1.0)]
     seg = np.hypot(np.diff(pts[:, 0], append=pts[:1, 0]), np.diff(pts[:, 2], append=pts[:1, 2]))
     along = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+    offs = np.array([o for o, _ in across])
+    gx = pts[:, 0:1] + rx[:, None] * offs[None, :]
+    gz = pts[:, 2:3] + rz[:, None] * offs[None, :]
+    ground = sample_core(h, xs, gx.ravel(), gz.ravel()).reshape(gx.shape) + DRAPE
     verts, uvs = [], []
     for k in range(n):
-        x, y, z = pts[k]
-        for off, drop in across:
-            gx, gz = x + rx[k] * off, z + rz[k] * off
-            verts.append((gx * 100, gz * 100, (y + drop) * 100))
+        y = pts[k, 1]
+        for c, (off, follow) in enumerate(across):
+            if off in (-half_width, half_width):
+                vy = y
+            elif bridge[k]:
+                vy = y - SHOULDER_DROP
+            else:
+                vy = (y - SHOULDER_DROP) * (1 - follow) + ground[k, c] * follow
+            verts.append((gx[k, c] * 100, gz[k, c] * 100, vy * 100))
             uvs.append(((off + full) / (2 * full), along[k]))
+    m = len(across)
     tris = []
     for k in range(n):   # a closed loop: the last row joins the first
-        a, b = 4 * k, 4 * ((k + 1) % n)
-        for c in range(3):
+        a, b = m * k, m * ((k + 1) % n)
+        for c in range(m - 1):
             # Unreal's front faces are clockwise seen from above (x right, y down the screen)
             tris += [(a + c, b + c, a + c + 1), (a + c + 1, b + c, b + c + 1)]
     np.asarray(verts, dtype="<f4").tofile(out / "road_verts.f32")
@@ -451,7 +467,7 @@ def main():
         for x, y, z, b in road:
             f.write(f"{x * 100:.1f},{z * 100:.1f},{y * 100:.1f},{int(b)}\n")
 
-    road_ribbon(out, road, meta["road_half_width"])
+    road_ribbon(out, road, meta["road_half_width"], h, xs)
     grass_clumps(out, seed)
 
     # trees on the final 1 m ground
