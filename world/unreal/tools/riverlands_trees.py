@@ -36,8 +36,8 @@ MODELS = {
     "Birch_A": ("deciduous", "PVE_Preset_Leaf_Tree_04", 21),
     "Birch_B": ("deciduous", "PVE_Preset_Leaf_Tree_04", 22),
     "Pine_A": ("conifer", None, 31),
-    "Pine_B": ("conifer", "PVE_Preset_Pine_01", 32),
-    "Spruce_A": ("conifer", "PVE_Preset_Spruce_01", 41),
+    "Pine_B": ("conifer", None, 32),   # PVE_Preset_Pine_01 grew a 60 m-wide cedar-like tree
+    "Spruce_A": ("conifer", None, 41),   # PVE_Preset_Spruce_01: 60 m wide, too
     "Spruce_B": ("conifer", "PVE_Preset_Spruce_02", 42),
     "Twisted_A": ("shrub", "PVE_Preset_Leaf_Tree_04", 51),
     "Twisted_B": ("shrub", None, 52),
