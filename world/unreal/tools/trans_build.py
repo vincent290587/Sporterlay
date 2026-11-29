@@ -118,7 +118,7 @@ MOSS_TINT = (0.55, 0.55, 0.45)
 CASTLE_LEVEL = 4.0        # the scan's brightness around the vertex colours: keeps the palette's level
 BAT_MODEL = f"{FAB}/Bat/bat/SkeletalMeshes/bat"
 BAT_TEXTURE = f"{FAB}/Bat/bat/Textures/bat_texture_0"
-BAT_SPAN_CM = 150.0        # Godot's bat, before the CSV scale
+BAT_SPAN_CM = 75.0         # before the CSV scale (0.9-1.3): half Godot's, which looked twice life size
 BAT_SHADE = 0.18           # the scan's tan fur down to a near-black brown
 BAT_BODY_SLOT = 1          # 0 is the eyes, floating over the head in the bind pose: dropped
 # the storm
