@@ -1,5 +1,6 @@
-// Bats (Transylvania): each flies a circle round its own centre, bobbing, banking into the
-// turn. One instanced mesh moved every tick; the wings beat in the material (world position
+// Bats (Transylvania): each hunts in tight loops (a circle or a figure of eight a few metres
+// across, with jinks and now and then a dive), round a point that drifts slowly along its CSV
+// circle (round a tower, over the road); pointed along its flight and banked into the turn. One instanced mesh moved every tick; the wings beat in the material (world position
 // offset by PerInstanceRandom). Godot's TransBats does the same on the GPU.
 
 #pragma once
@@ -42,6 +43,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bats")
 	float ActiveCm = 60000.0f;
 
+	// how fast the hunting ground drifts round the CSV circle, x its speed
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bats")
+	float RoamPace = 0.3f;
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -51,5 +56,6 @@ private:
 	TArray<FBat> Bats;
 	TArray<FTransform> Xf;
 	float Clock = 0.0f;
+	FVector Position(const FBat& B, float T) const;
 	FTransform At(const FBat& B, float T) const;
 };

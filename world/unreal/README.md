@@ -77,7 +77,13 @@ rebuilt in Unreal as `/Game/Transylvania/Transylvania`:
   turned to the camera and played at a random point of the loop, the grey smoke cut out.
 - Thunder: `ALightningStorm` strikes every 15-45 s 1.5-7 km away: a directional flash in
   2-4 pulses, the sky lights up towards the strike, a jagged bolt with branches, and the
-  thunder after the time sound takes to arrive (capped at 9 s), quieter further off.
+  thunder after the time sound takes to arrive (capped at 9 s), quieter further off. The six
+  clips (near to far, the storm picks by distance) come from a physical model in
+  `trans_prep.thunder`: N-waves from every few metres of a tortuous channel (leader, branches,
+  a long run in the cloud), spread in time by their distance, loudest square-on, muffled by the
+  air, then the valley's echoes; stereo.
+- Bats hunt in tight loops and figures of eight with jinks and dives, round a point drifting
+  slowly round a tower or along the road, pointed along their flight and banked into turns.
   `-stormhold=T` strikes at T s and holds the flash for 2 s (for screenshots).
 
 Open it with the map on the command line: `UnrealEditor SporterlayWorld.uproject

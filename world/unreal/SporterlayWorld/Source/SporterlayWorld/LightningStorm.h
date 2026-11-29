@@ -57,6 +57,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Storm")
 	TObjectPtr<UMaterialParameterCollection> SkyParameters;
 
+	// ordered near to far, in three equal groups: a strike plays one from its distance's third
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Storm")
 	TArray<TObjectPtr<USoundBase>> Thunder;
 
@@ -78,6 +79,7 @@ private:
 	TArray<FVector2D> Pulses;            // (start, length) of each pulse, from StrikeAt
 	float ThunderAt = -1.0f;
 	float ThunderGain = 1.0f;
+	float ThunderFar = 0.0f;   // 0 at the nearest strike distance, 1 at the furthest
 	FVector StrikeDir = FVector::ForwardVector;
 	float HoldAt = -1.0f;   // -stormhold=T (screenshots): strike at T s and hold the flash for 2 s
 

@@ -56,7 +56,14 @@ FLAME_BASE = {0: 0.06, 1: 0.12, 2: 0.06}
 FLAME_SLOT = {0: 0, 1: 1, 2: 0}               # 0: the torch flipbook, 1: the bonfire one
 FIRE_ABOVE_M = {0: 0.3, 1: 0.45, 2: 0.08}     # the light, over the flame's base
 # jack-o'-lanterns by the wayside crosses and at the outer gate: (model, scale to ~40 cm)
-PUMPKINS = [("TripoPumpkin", 0.45), ("KitPumpkin1", 1.2), ("EvilPumpkin1", 0.7), ("LoonyPumpkin1", 1.0)]
+# (model, scale to ~40 cm, which way its carved face looks: degrees in the model's XY; all four
+# +Y, measured from where the outer shell has its holes)
+PUMPKINS = [("TripoPumpkin", 0.45, 90.0), ("KitPumpkin1", 1.2, 90.0), ("EvilPumpkin1", 0.7, 90.0), ("LoonyPumpkin1", 1.0, 90.0)]
+
+
+def facing(k, to_x, to_y, rng):
+    """The yaw that turns pumpkin k's face towards (to_x, to_y) (Unreal axes), give or take."""
+    return math.degrees(math.atan2(to_y, to_x)) - PUMPKINS[k][2] + rng.uniform(-30, 30)
 
 
 
@@ -121,56 +128,130 @@ def layers(xs, meta, h, road_dist, density, seed):
 
 
 THUNDER_RATE = 44100
-THUNDER_S = 9.0
+THUNDER_S = 16.0
+THUNDER_KM = [1.6, 2.2, 3.2, 4.2, 5.5, 6.8]   # the six clips, near to far (the storm picks by distance)
+SOUND_MS = 343.0
 
 
-def thunder(path, seed):
-    """A thunderclap as a 16-bit mono WAV: a sharp crack of high noise, then a low rumble
-    rolling in a few swells as the sound comes in from different parts of the bolt."""
+def _lowpass_fft(x, cutoff, order=2):
+    """Butterworth-shaped low-pass in the frequency domain (no phase shift: fine for noise)."""
+    f = np.fft.rfftfreq(len(x), 1 / THUNDER_RATE)
+    return np.fft.irfft(np.fft.rfft(x) / np.sqrt(1 + (f / cutoff) ** (2 * order)), len(x))
+
+
+def _highpass_fft(x, cutoff, order=2):
+    f = np.fft.rfftfreq(len(x), 1 / THUNDER_RATE)
+    g = (f / cutoff) ** order / np.sqrt(1 + (f / cutoff) ** (2 * order))
+    return np.fft.irfft(np.fft.rfft(x) * g, len(x))
+
+
+def _channel(rng, dist_m):
+    """A lightning channel as points (m, listener at the origin): a tortuous leader from the
+    ground strike up to the cloud base, a couple of branches, and a long run inside the cloud."""
+    yaw = rng.uniform(-0.6, 0.6)
+    ground = np.array([math.cos(yaw) * dist_m, math.sin(yaw) * dist_m, 0.0])
+    top = rng.uniform(2500.0, 4000.0)
+
+    def walk(start, goal, step, n_max):
+        pts, p = [start], start.copy()
+        d = (goal - start) / np.linalg.norm(goal - start)
+        for _ in range(n_max):
+            to = goal - p
+            if np.linalg.norm(to) < step * 2:
+                break
+            # tortuous: the direction wanders (~16 degrees a step), pulled towards the goal
+            d = d + rng.normal(0, 0.32, 3) + 0.25 * to / np.linalg.norm(to)
+            d /= np.linalg.norm(d)
+            p = p + d * step
+            pts.append(p.copy())
+        return np.array(pts)
+
+    main = walk(ground, ground + [rng.uniform(-800, 800), rng.uniform(-800, 800), top], 6.0, 4000)
+    parts = [main]
+    for _ in range(rng.integers(2, 5)):
+        s = main[rng.integers(len(main) // 4, len(main))]
+        tip = s + [rng.uniform(-900, 900), rng.uniform(-900, 900), -rng.uniform(300, 1500)]
+        tip[2] = max(tip[2], 50.0)
+        parts.append(walk(s, tip, 6.0, 400))
+    cloud = main[-1]
+    for _ in range(rng.integers(1, 3)):   # inside the cloud: long and mostly level
+        ang = rng.uniform(0, 2 * math.pi)
+        far = cloud + [math.cos(ang) * rng.uniform(2000, 5000), math.sin(ang) * rng.uniform(2000, 5000), rng.uniform(-300, 600)]
+        parts.append(walk(cloud, far, 8.0, 1200))
+    return parts
+
+
+def thunder(path, seed, dist_km):
+    """Thunder from a physical model (after Ribner & Roy): every few metres of a tortuous
+    channel sends out an N-wave; they reach the listener spread over seconds by their distance,
+    loudest from stretches square-on to the listener (the claps), muffled by the air the further
+    they came. Then the valley's echoes. A stereo 16-bit WAV, starting at the first sound."""
     import wave
     rng = np.random.default_rng(seed)
     n = int(THUNDER_RATE * THUNDER_S)
+    parts = _channel(rng, dist_km * 1000.0)
+    seg_mid, seg_dir, seg_len = [], [], []
+    for pts in parts:
+        d = np.diff(pts, axis=0)
+        seg_mid.append(pts[:-1] + d / 2)
+        seg_len.append(np.linalg.norm(d, axis=1))
+        seg_dir.append(d / seg_len[-1][:, None])
+    mid, dirs, ln = np.concatenate(seg_mid), np.concatenate(seg_dir), np.concatenate(seg_len)
+    ear = np.array([0.0, 0.0, 1.5])
+    to = mid - ear
+    r = np.linalg.norm(to, axis=1)
+    cos_a = np.abs((dirs * to).sum(1) / r)
+    # a line segment radiates broadside: a narrow lobe square-on to its length
+    lobe = np.exp(-(cos_a ** 2) / 0.04) + 0.08
+    # the leader to ground is the loud return stroke, the cloud's channels weaker
+    stroke = np.concatenate([np.full(len(p) - 1, 1.0 if k == 0 else (0.6 if p[-1][2] < p[0][2] else 0.35))
+                             for k, p in enumerate(parts)])
+    amp = stroke * lobe * ln / r * rng.lognormal(0, 0.35, len(r))
+    t_arr = (r - r.min()) / SOUND_MS + 0.03
+    keep = t_arr < THUNDER_S - 1.0
+    t_arr, amp, r = t_arr[keep], amp[keep], r[keep]
+    # distance bands, each muffled by its air (high frequencies die off with distance)
+    out = np.zeros((2, n))
+    edges = np.quantile(r, np.linspace(0, 1, 7))
+    for b in range(6):
+        sel = (r >= edges[b]) & (r <= edges[b + 1])
+        if not sel.any():
+            continue
+        rk = r[sel].mean() / 1000.0
+        cut = 2600.0 / rk ** 1.35
+        group = rng.integers(0, 5, sel.sum())   # N-waves of five lengths: one length rings as a comb
+        for ch in range(2):
+            band = np.zeros(n)
+            # each ear a hair different (the sound came round trees and hills): stereo width
+            jit = rng.normal(0, 0.0015, sel.sum())
+            idx = np.clip(((t_arr[sel] + jit) * THUNDER_RATE).astype(int), 0, n - 1)
+            a = amp[sel] * (1.0 + 0.25 * rng.choice([-1.0, 1.0], sel.sum()))
+            for gk in range(5):
+                imp = np.zeros(n)
+                g = group == gk
+                np.add.at(imp, idx[g], a[g])
+                # the N-wave: a few ms, longer the further it has travelled (it stretches)
+                m = int(rng.uniform(0.002, 0.006) * (1 + 0.15 * rk) * THUNDER_RATE)
+                band += np.convolve(imp, np.linspace(1, -1, m))[:n]
+            out[ch] += _lowpass_fft(band, cut, 3)
+    # the valley: a few late echoes off the slopes, then a long diffuse tail
+    for ch in range(2):
+        dry = out[ch].copy()
+        for _ in range(rng.integers(3, 6)):
+            d = int(rng.uniform(0.6, 3.5) * THUNDER_RATE)
+            g = rng.uniform(0.15, 0.4)
+            out[ch][d:] += g * _lowpass_fft(dry, 700.0)[:n - d]
+        tail = rng.standard_normal(int(5.0 * THUNDER_RATE)) * np.exp(-np.arange(int(5.0 * THUNDER_RATE)) / (1.6 * THUNDER_RATE))
+        wet = np.fft.irfft(np.fft.rfft(dry, 2 * n) * np.fft.rfft(_lowpass_fft(tail, 500.0), 2 * n), 2 * n)[:n]
+        out[ch] += 0.5 * wet / (np.abs(wet).max() + 1e-9) * np.abs(dry).max()
+        out[ch] = _highpass_fft(out[ch], 28.0)
+    out /= np.abs(out).max() + 1e-9
+    out = np.tanh(out * 1.8) / np.tanh(1.8)   # a little compression, like a recording
     t = np.arange(n) / THUNDER_RATE
-
-    def lowpass(x, cutoff):
-        a = math.exp(-2 * math.pi * cutoff / THUNDER_RATE)
-        y = np.empty_like(x)
-        acc = 0.0
-        for i in range(0, len(x), 4096):   # block-wise one-pole filter (numpy scan in chunks)
-            blk = x[i:i + 4096]
-            out_ = np.empty_like(blk)
-            for k, v in enumerate(blk):
-                acc = a * acc + (1 - a) * v
-                out_[k] = acc
-            y[i:i + 4096] = out_
-        return y
-
-    white = rng.standard_normal(n)
-    brown = np.cumsum(rng.standard_normal(n))
-    brown -= np.convolve(brown, np.ones(4001) / 4001, mode="same")   # take the drift out
-    rumble = lowpass(lowpass(brown, 380.0), 260.0)
-    for _ in range(3):   # little under ~45 Hz: speakers can't play it (one-pole high-pass, thrice)
-        rumble -= lowpass(rumble, 50.0)
-    rumble /= np.abs(rumble).max() + 1e-9
-    rattle = lowpass(white, 700.0) - lowpass(white, 150.0)   # the mid crackle in a roll
-    rattle /= np.abs(rattle).max() + 1e-9
-    # swells: a few overlapping humps at random times, the first the loudest
-    env = np.zeros(n)
-    start = rng.uniform(0.05, 0.25)
-    for k in range(rng.integers(3, 6)):
-        at = start + k * rng.uniform(0.5, 1.6)
-        width = rng.uniform(0.5, 1.4)
-        env += (0.9 ** k) * np.exp(-0.5 * ((t - at) / width) ** 2) * (t > at - 2 * width)
-    env *= np.exp(-t / rng.uniform(2.5, 3.5))
-    env /= env.max()
-    crack = lowpass(white, 2500.0) * np.exp(-np.maximum(t - start, 0) / 0.12) * (t >= start)
-    crack /= np.abs(crack).max() + 1e-9
-    x = 0.8 * rumble * env + 0.3 * rattle * env ** 1.5 + 0.35 * crack
-    x *= np.minimum(1.0, (THUNDER_S - t) / 1.0)   # fade the tail
-    x /= np.abs(x).max() + 1e-9
-    pcm = (x * 0.9 * 32767).astype("<i2")
+    out *= np.minimum(1.0, (THUNDER_S - t) / 2.5)   # fade the tail
+    pcm = (out.T * 0.92 * 32767).astype("<i2")
     with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
+        w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(THUNDER_RATE)
         w.writeframes(pcm.tobytes())
@@ -231,8 +312,8 @@ def fire_props(ex, out, h, xs, road, seed):
             base = o + out_dir * LAMP_OFF_WALL_M
             base[1] = ground(base[0], base[2])
             # the lantern towards the road (through the gate)
-            k = np.argmin(((road_xz - base[[0, 2]]) ** 2).sum(1))
-            d = road_xz[k] - base[[0, 2]]
+            kr = np.argmin(((road_xz - base[[0, 2]]) ** 2).sum(1))
+            d = road_xz[kr] - base[[0, 2]]
             arm = np.array([d[0], 0.0, d[1]]) / max(np.hypot(*d), 1e-6)
             au = u(arm) / 100.0
             yaw = math.degrees(math.atan2(au[0], -au[1]))   # the model's -Y onto the arm
@@ -244,7 +325,9 @@ def fire_props(ex, out, h, xs, road, seed):
                 q = p + side * rng.choice([-1, 1]) * 70 + au * -30
                 k = rng.integers(len(PUMPKINS))
                 q[2] = ground(q[0] / 100, q[1] / 100) * 100
-                props.append(("pumpkin", PUMPKINS[k][0], *q, rng.uniform(0, 360), PUMPKINS[k][1]))
+                tg = road_xz[min(kr + 1, len(road_xz) - 1)] - road_xz[max(kr - 1, 0)]
+                look = au[:2] - 0.9 * np.array([tg[0], tg[1]]) / max(np.hypot(*tg), 1e-6)
+                props.append(("pumpkin", PUMPKINS[k][0], *q, facing(k, look[0], look[1], rng), PUMPKINS[k][1]))
     # the wayside crosses keep Godot's lantern (baked with the cross); a pumpkin or two at the foot
     for g in godot_fires:
         if int(g["kind"]) != 2:
@@ -256,11 +339,15 @@ def fire_props(ex, out, h, xs, road, seed):
         d = road_xz[k] - [g["x"], g["z"]]
         to_road = d / max(np.hypot(*d), 1e-6)
         along = np.array([-to_road[1], to_road[0]])
+        # faces towards the road and back down it, at the riders coming (the route's direction)
+        tangent = road_xz[min(k + 1, len(road_xz) - 1)] - road_xz[max(k - 1, 0)]
+        look = to_road - 0.9 * tangent / max(np.hypot(*tangent), 1e-6)
         for side in rng.permutation([-1.0, 1.0])[:rng.integers(1, 3)]:
             q = np.array([g["x"], g["z"]]) + to_road * rng.uniform(1.0, 1.5) + along * side * rng.uniform(0.4, 0.9)
             gx, gz = q
             k = rng.integers(len(PUMPKINS))
-            props.append(("pumpkin", PUMPKINS[k][0], gx * 100, gz * 100, ground(gx, gz) * 100 - 3, rng.uniform(0, 360), PUMPKINS[k][1]))
+            props.append(("pumpkin", PUMPKINS[k][0], gx * 100, gz * 100, ground(gx, gz) * 100 - 3,
+                          facing(k, look[0], look[1], rng), PUMPKINS[k][1]))
     with open(out / "props.csv", "w") as f:
         f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")   # ATreeField's columns: Species is the model
         for kind, model, x, y, z, yaw, s in props:
@@ -400,8 +487,8 @@ def main():
     counts = {name: to_unreal_mesh(ex, out, name) for name in MESHES}
     windows = split_windows(out)
     (out / "sounds").mkdir(exist_ok=True)
-    for k in range(3):
-        thunder(out / "sounds" / f"Thunder_{k}.wav", seed + 1500 + k)
+    for k in range(len(THUNDER_KM)):
+        thunder(out / "sounds" / f"Thunder_{k}.wav", seed + 1500 + k, THUNDER_KM[k])
 
     zscale = (zmax - zmin) / 512.0 * 100.0
     zloc = (zmin + zmax) / 2.0 * 100.0
@@ -429,7 +516,7 @@ def main():
         "castle_fwd": [fw[0], fw[2], fw[1]], "castle_right": [rt[0], rt[2], rt[1]],
         "castle_s_m": meta["castle_s"],
         "moon_dir_unreal": [md[0], md[2], md[1]],
-        "thunder": [f"sounds/Thunder_{k}.wav" for k in range(3)], "props": "props.csv",
+        "thunder": [f"sounds/Thunder_{k}.wav" for k in range(len(THUNDER_KM))], "props": "props.csv",
         "flames": ["flames_verts.f32", "flames_tris.i32", "flames_uvs.f32", "flames_colors.u8", "flames_groups.i32"],
     }
     (out / "landscape.json").write_text(json.dumps(info, indent=2))

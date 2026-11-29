@@ -238,10 +238,27 @@ TArray<FString> UWorldTools::MaterialErrors(UMaterial* Material)
 	return Out;
 }
 
-int32 UWorldTools::SkeletalMeshToBuffers(USkeletalMesh* Mesh, const FString& Prefix)
+int32 UWorldTools::MeshToBuffers(UObject* Mesh, const FString& Prefix)
 {
 #if WITH_EDITOR
-	const FMeshDescription* Desc = Mesh ? Mesh->GetMeshDescription(0) : nullptr;
+	const FMeshDescription* Desc = nullptr;
+	TArray<FName> SlotOrder;   // material index -> its slot name
+	if (USkeletalMesh* Skel = Cast<USkeletalMesh>(Mesh))
+	{
+		Desc = Skel->GetMeshDescription(0);
+		for (const FSkeletalMaterial& M : Skel->GetMaterials())
+		{
+			SlotOrder.Add(M.ImportedMaterialSlotName);
+		}
+	}
+	else if (UStaticMesh* Static = Cast<UStaticMesh>(Mesh))
+	{
+		Desc = Static->GetMeshDescription(0);
+		for (const FStaticMaterial& M : Static->GetStaticMaterials())
+		{
+			SlotOrder.Add(M.ImportedMaterialSlotName);
+		}
+	}
 	if (!Desc)
 	{
 		UE_LOG(LogWorldTools, Error, TEXT("No mesh description for %s"), Mesh ? *Mesh->GetPathName() : TEXT("(null)"));
@@ -253,7 +270,6 @@ int32 UWorldTools::SkeletalMeshToBuffers(USkeletalMesh* Mesh, const FString& Pre
 	const TVertexInstanceAttributesConstRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
 	const TVertexInstanceAttributesConstRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
 	const TPolygonGroupAttributesConstRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
-	const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
 	TArray<float> Verts, Norms, UVOut;
 	TArray<int32> Tris, Groups;
 	for (const FTriangleID Tri : Desc->Triangles().GetElementIDs())
@@ -263,9 +279,9 @@ int32 UWorldTools::SkeletalMeshToBuffers(USkeletalMesh* Mesh, const FString& Pre
 		if (SlotNames.IsValid())
 		{
 			const FName Name = SlotNames[Group];
-			for (int32 m = 0; m < Materials.Num(); ++m)
+			for (int32 m = 0; m < SlotOrder.Num(); ++m)
 			{
-				if (Materials[m].ImportedMaterialSlotName == Name)
+				if (SlotOrder[m] == Name)
 				{
 					Slot = m;
 					break;
@@ -293,7 +309,7 @@ int32 UWorldTools::SkeletalMeshToBuffers(USkeletalMesh* Mesh, const FString& Pre
 		&& Write(TEXT("_uvs.f32"), UVOut.GetData(), UVOut.Num() * sizeof(float))
 		&& Write(TEXT("_tris.i32"), Tris.GetData(), Tris.Num() * sizeof(int32))
 		&& Write(TEXT("_groups.i32"), Groups.GetData(), Groups.Num() * sizeof(int32));
-	UE_LOG(LogWorldTools, Log, TEXT("%s: %d triangles, %d materials -> %s_*"), *Mesh->GetPathName(), Groups.Num(), Materials.Num(), *Prefix);
+	UE_LOG(LogWorldTools, Log, TEXT("%s: %d triangles, %d materials -> %s_*"), *Mesh->GetPathName(), Groups.Num(), SlotOrder.Num(), *Prefix);
 	return bOk ? Groups.Num() : 0;
 #else
 	return 0;

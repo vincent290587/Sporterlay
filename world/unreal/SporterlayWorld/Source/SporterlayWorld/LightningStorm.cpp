@@ -136,7 +136,8 @@ void ALightningStorm::Strike(const FVector& Eye)
 	}
 	StrikeAt = Clock;
 	ThunderAt = Clock + FMath::Min(Dist / SpeedOfSoundCm, MaxThunderDelay);
-	ThunderGain = FMath::Clamp(1.4f - (Dist - Distance.X) / FMath::Max(Distance.Y - Distance.X, 1.0f), 0.35f, 1.0f);
+	ThunderFar = FMath::Clamp((Dist - Distance.X) / FMath::Max(Distance.Y - Distance.X, 1.0f), 0.0f, 1.0f);
+	ThunderGain = FMath::Clamp(1.4f - ThunderFar, 0.35f, 1.0f);
 	NextStrike = Clock + Rng.FRandRange(Gap.X, Gap.Y);
 	UE_LOG(LogStorm, Log, TEXT("lightning %.1f km off, %d pulses, thunder in %.1f s"), Dist / 100000.0f, N, ThunderAt - Clock);
 }
@@ -191,10 +192,14 @@ void ALightningStorm::Tick(float DeltaSeconds)
 		ThunderAt = -1.0f;
 		if (Thunder.Num() > 0)
 		{
-			USoundBase* S = Thunder[Rng.RandRange(0, Thunder.Num() - 1)];
+			// near, middle and far thirds of the list (a crack close by, only the rumble far off)
+			const int32 Per = FMath::Max(1, Thunder.Num() / 3);
+			const int32 Third = FMath::Min(int32(ThunderFar * 3.0f), 2);
+			const int32 Pick = FMath::Min(Third * Per + Rng.RandRange(0, Per - 1), Thunder.Num() - 1);
+			USoundBase* S = Thunder[Thunder.Num() >= 3 ? Pick : Rng.RandRange(0, Thunder.Num() - 1)];
 			if (S)
 			{
-				UGameplayStatics::PlaySound2D(this, S, ThunderVolume * ThunderGain, Rng.FRandRange(0.85f, 1.1f));
+				UGameplayStatics::PlaySound2D(this, S, ThunderVolume * ThunderGain, Rng.FRandRange(0.94f, 1.04f));
 			}
 		}
 	}

@@ -110,7 +110,7 @@ PROP_MODELS = {   # props.csv species -> model
 # jack-o'-lanterns: model -> texture prefix (the imports' material leaves the carved face unlit)
 PUMPKIN_TEXTURES = {"TripoPumpkin": "TripoPumpkin_Tripo", "KitPumpkin1": "KitPumpkin_KitPumpkin",
                     "EvilPumpkin1": "EvilPumpkin_EvilPumpkin", "LoonyPumpkin1": "LoonyPumpkin_LoonyPumpkin"}
-PUMPKIN_GLOW = 6.0
+PUMPKIN_GLOW = 20.0      # the emissive map only lights the carved rims
 CASTLE_WALL = "Surfaces/Castle_Wall_tbhoajkr/Medium/tbhoajkr_tier_2/Textures/T_tbhoajkr_2K"
 CASTLE_MOSS = "Surfaces/Castle_Wall_tc2kbiqt/Medium/tc2kbiqt_tier_2/Textures/T_tc2kbiqt_2K"
 MOSS_HEIGHT_CM = 300.0     # the mossy stone fades out this far over the courtyard level
@@ -836,7 +836,7 @@ def bat_mesh():
     dropped. The material beats the wings by distance from the body."""
     import struct
     src = os.path.join(DATA, "bat_src")
-    if not unreal.WorldTools.skeletal_mesh_to_buffers(load(BAT_MODEL), src):
+    if not unreal.WorldTools.mesh_to_buffers(load(BAT_MODEL), src):
         raise RuntimeError(f"can't read {BAT_MODEL}")
     rd = lambda s, f: list(struct.iter_unpack(f, open(f"{src}_{s}", "rb").read()))
     v, nrm, uvs, groups = rd("verts.f32", "<3f"), rd("normals.f32", "<3f"), rd("uvs.f32", "<2f"), rd("groups.i32", "<i")
