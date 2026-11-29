@@ -35,6 +35,7 @@ var right := Vector3.RIGHT
 var fwd := Vector3.FORWARD
 var gates: Array[Vector3] = []   # world positions of the gate openings (for torches)
 var _rng := RandomNumberGenerator.new()
+var meshes := {}   # "stone", "roof", "glow": the committed meshes (for export_data)
 
 
 func setup(route: Route, s: float, seed: int) -> void:
@@ -96,11 +97,12 @@ func build(parent: Node3D) -> void:
 	var toon := ShaderMaterial.new()
 	toon.shader = load("res://shaders/toon_vcol.gdshader")
 	toon.set_shader_parameter("paint", 0.14)
-	_add(parent, stone.commit(), toon, true)
-	_add(parent, roof.commit(), toon, true)
+	meshes = {"stone": stone.commit(), "roof": roof.commit(), "glow": glow.commit()}
+	_add(parent, meshes.stone, toon, true)
+	_add(parent, meshes.roof, toon, true)
 	var lit := ShaderMaterial.new()
 	lit.shader = load("res://shaders/window.gdshader")
-	_add(parent, glow.commit(), lit, false)
+	_add(parent, meshes.glow, lit, false)
 
 
 func _add(parent: Node3D, mesh: Mesh, mat: Material, shadows: bool) -> void:

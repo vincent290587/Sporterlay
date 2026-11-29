@@ -11,6 +11,8 @@ const FLOCKS_FAR := 120.0     # ...and far from it
 const NEAR := 150.0           # within this (m of road) of the castle it's densest
 const FAR := 1800.0           # beyond this it's sparsest
 
+static var placed: Array = []   # [centre, scale, Color(radius, speed, height, phase)], for export_data
+
 
 static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCastle, seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -41,6 +43,7 @@ static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCa
 				Color(r, _speed(rng, r), rng.randf_range(3.0, 9.0) + near * 5.0, rng.randf() * TAU)])
 		s += lerpf(FLOCKS_NEAR, FLOCKS_FAR, 1.0 - near) * rng.randf_range(0.6, 1.4)
 
+	placed = bats
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true

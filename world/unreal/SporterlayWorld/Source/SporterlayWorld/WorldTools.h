@@ -23,4 +23,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sporterlay|Editor")
 	static UStaticMesh* MeshFromBuffers(const FString& VertsFile, const FString& TrisFile, const FString& AssetPath,
 		UMaterialInterface* Material, float UVTileCm = 1000.0f, const FString& UVsFile = TEXT(""));
+
+	// Like MeshFromBuffers, for modelled meshes (castle, torches): NormalsFile float32 x, y, z
+	// per vertex, ColorsFile uint8 r, g, b, a per vertex (vertex colour, sRGB), GroupsFile
+	// int32 per triangle: the slot in Materials it uses. Any of the three may be empty (normals
+	// then recomputed, white, all slot 0). UVs are world-projected by UVTileCm as above.
+	// bNanite turns Nanite on. Editor only.
+	UFUNCTION(BlueprintCallable, Category = "Sporterlay|Editor")
+	static UStaticMesh* MeshFromParts(const FString& VertsFile, const FString& TrisFile, const FString& AssetPath,
+		const TArray<UMaterialInterface*>& Materials, const FString& NormalsFile, const FString& ColorsFile,
+		const FString& GroupsFile, float UVTileCm = 200.0f, bool bNanite = true);
 };

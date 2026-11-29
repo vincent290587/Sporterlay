@@ -1,0 +1,55 @@
+// Bats (Transylvania): each flies a circle round its own centre, bobbing, banking into the
+// turn. One instanced mesh moved every tick; the wings beat in the material (world position
+// offset by PerInstanceRandom). Godot's TransBats does the same on the GPU.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "BatSwarm.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UStaticMesh;
+
+USTRUCT()
+struct FBat
+{
+	GENERATED_BODY()
+	FVector Centre = FVector::ZeroVector;
+	float Scale = 1.0f;
+	float Radius = 500.0f;   // cm
+	float Speed = 1.0f;      // rad/s, negative: the other way round
+	float Height = 500.0f;   // cm above the centre
+	float Phase = 0.0f;
+};
+
+UCLASS()
+class SPORTERLAYWORLD_API ABatSwarm : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABatSwarm();
+
+	// X,Y,Z,Scale,Radius,Speed,Height,Phase rows (cm, rad/s; Unreal axes)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bats")
+	FString CsvFile;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bats")
+	TObjectPtr<UStaticMesh> BatMesh;
+
+	// only bats within this distance of the camera are flown each tick (cm)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bats")
+	float ActiveCm = 60000.0f;
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> Ism;
+	TArray<FBat> Bats;
+	TArray<FTransform> Xf;
+	float Clock = 0.0f;
+	FTransform At(const FBat& B, float T) const;
+};
