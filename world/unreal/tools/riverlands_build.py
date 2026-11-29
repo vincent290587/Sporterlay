@@ -728,14 +728,16 @@ TREE_MODELS = {   # species in trees.csv: models (SM_<name>), placeholders where
     "dead": ["Broadleaf_C"],
 }
 # Godot's autumn: prep splits the broadleaves by palette (broadleaf_<palette>), birches are gold
-# and twisted trees red. Each gets the PVE leaves with this BaseColor Tint Leaves (linear; the
-# model's own 0.5 grey keeps it green)
+# and twisted trees red. Their PVE leaves are greyed first (the "Controls" vectors are
+# saturation, brightness, gamma), then tinted: tinting the green straight turned it brown.
+# (leaf colour, light through the leaves), linear; None keeps the model's own green. The light
+# through them is what makes a tree against the sun glow gold instead of brown
 AUTUMN_LEAVES = {
     "green": None,
-    "yellow": (0.86, 0.70, 0.16),
-    "orange": (0.88, 0.44, 0.10),
-    "red": (0.74, 0.20, 0.08),
-    "birch": (0.92, 0.76, 0.22),
+    "yellow": ((1.0, 0.60, 0.015), (1.6, 0.96, 0.02)),
+    "orange": ((1.0, 0.30, 0.01), (1.6, 0.45, 0.01)),
+    "red": ((0.92, 0.05, 0.015), (1.8, 0.07, 0.01)),
+    "birch": ((1.0, 0.72, 0.04), (1.6, 1.12, 0.06)),
 }
 TREE_LEAVES = {"birch": "birch", "twisted": "red"}
 TREE_PALETTES = ("green", "yellow", "orange", "red")   # riverlands_prep.AUTUMN_PALETTES
@@ -743,14 +745,19 @@ LEAF_SLOT = 1   # PVE deciduous models: 0 bark, 1 leaves, 2 bark
 PVE_LEAVES = "/ProceduralVegetationEditor/SampleAssets/StarterContent/DeciduousTree_01/Materials/MI_LeafTree_01_Foliage"
 
 
-def tinted_leaves(path, c):
+def tinted_leaves(path, c, glow=None):
     """The PVE deciduous leaves in colour c (linear): base colour, back side and the light
-    through them."""
+    through them. With glow (the colour of that light) the leaf texture is greyed first, so
+    the colours alone set the hue."""
     mi = fresh(path, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mi, load(PVE_LEAVES))
-    mel.set_material_instance_vector_parameter_value(mi, "BaseColor Tint Leaves", unreal.LinearColor(*c, 1.0))
-    mel.set_material_instance_vector_parameter_value(mi, "BaseColor Tint Leaf Backside", unreal.LinearColor(*c, 1.0))
-    mel.set_material_instance_vector_parameter_value(mi, "Translucency Tint", unreal.LinearColor(c[0] * 0.8, c[1] * 0.6, c[2] * 0.4, 1.0))
+    vec = {"BaseColor Tint Leaves": c, "BaseColor Tint Leaf Backside": c,
+           "Translucency Tint": glow or (c[0] * 0.8, c[1] * 0.6, c[2] * 0.4)}
+    if glow:
+        vec.update({"BaseColor Controls Leaves": (0.0, 1.0, 1.0), "BaseColor Controls Leaf Backside": (0.0, 0.7, 1.0),
+                    "Translucency Controls": (0.0, 1.5, 1.1)})
+    for name, v in vec.items():
+        mel.set_material_instance_vector_parameter_value(mi, name, unreal.LinearColor(*v, 1.0))
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi)
     return mi
@@ -774,7 +781,7 @@ def trees(info):
         sp.set_editor_property("keep_proportions", True)
         if AUTUMN_LEAVES.get(leaf):
             if leaf not in leaves:
-                leaves[leaf] = tinted_leaves(f"{MATS}/MI_Leaves_{leaf}", AUTUMN_LEAVES[leaf])
+                leaves[leaf] = tinted_leaves(f"{MATS}/MI_Leaves_{leaf}", *AUTUMN_LEAVES[leaf])
             mats = [None] * (LEAF_SLOT + 1)
             mats[LEAF_SLOT] = leaves[leaf]
             sp.set_editor_property("materials", mats)

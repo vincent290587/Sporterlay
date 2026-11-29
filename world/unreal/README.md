@@ -61,10 +61,12 @@ The Godot autumn river basin as `/Game/Riverlands/Riverlands` (the default map):
     sh tools/riverlands_trees.sh        # once: the PVE tree models
     sh tools/riverlands_build.sh [seed] # prep (runs the Godot export) + headless build, ~5 min
 
-The trees are PVE models (`riverlands_trees.py`) in Godot's autumn colours: prep gives each
-broadleaf Godot's palette (its hue noise, ±0.25 at random per tree) as species
-`broadleaf_green/yellow/orange/red`, and the build tints their leaves (`AUTUMN_LEAVES`:
-`BaseColor Tint Leaves` on the PVE leaf material); birches are gold, twisted trees red.
+The trees are PVE models (`riverlands_trees.py`) in Godot's autumn colours: prep sorts the
+broadleaves along Godot's hue noise (±0.25 at random per tree) into `broadleaf_green/yellow/
+orange/red`, 10/40/25/25 % (`AUTUMN_SHARES`; Godot's own bins left 2 % red), and the build
+recolours their leaves (`AUTUMN_LEAVES`): the PVE leaf material greyed (`BaseColor Controls
+Leaves` is saturation, brightness, gamma), then tinted, with a saturated glow through the
+leaves so trees against the sun stay gold instead of brown. Birches are gold, twisted trees red.
 
 ## Transylvania
 
