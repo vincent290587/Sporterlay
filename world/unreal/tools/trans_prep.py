@@ -131,6 +131,7 @@ BAT_SPAN_M = (0.25, 0.45)
 THUNDER_RATE = 44100
 THUNDER_S = 16.0
 THUNDER_KM = [1.6, 2.2, 3.2, 4.2, 5.5, 6.8]   # the six clips, near to far (the storm picks by distance)
+THUNDER_SEED = 1507                            # the clips' own seeds from here: the same storm in Godot
 SOUND_MS = 343.0
 
 
@@ -183,11 +184,22 @@ def _channel(rng, dist_m):
 
 
 def thunder(path, seed, dist_km):
+    """thunder_samples as a stereo 16-bit WAV."""
+    import wave
+    pcm = (thunder_samples(seed, dist_km).T * 0.92 * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(THUNDER_RATE)
+        w.writeframes(pcm.tobytes())
+
+
+def thunder_samples(seed, dist_km):
     """Thunder from a physical model (after Ribner & Roy): every few metres of a tortuous
     channel sends out an N-wave; they reach the listener spread over seconds by their distance,
     loudest from stretches square-on to the listener (the claps), muffled by the air the further
-    they came. Then the valley's echoes. A stereo 16-bit WAV, starting at the first sound."""
-    import wave
+    they came. Then the valley's echoes. Stereo (2, n) in -1..1 at THUNDER_RATE, starting at
+    the first sound. Godot's storm plays the same clips (world/godot/tools/thunder_clips.py)."""
     rng = np.random.default_rng(seed)
     n = int(THUNDER_RATE * THUNDER_S)
     parts = _channel(rng, dist_km * 1000.0)
@@ -250,12 +262,7 @@ def thunder(path, seed, dist_km):
     out = np.tanh(out * 1.8) / np.tanh(1.8)   # a little compression, like a recording
     t = np.arange(n) / THUNDER_RATE
     out *= np.minimum(1.0, (THUNDER_S - t) / 2.5)   # fade the tail
-    pcm = (out.T * 0.92 * 32767).astype("<i2")
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(2)
-        w.setsampwidth(2)
-        w.setframerate(THUNDER_RATE)
-        w.writeframes(pcm.tobytes())
+    return out
 
 
 def split_windows(out):
@@ -545,7 +552,7 @@ def main():
     moon = moon_texture(out / "T_Moon.png")
     (out / "sounds").mkdir(exist_ok=True)
     for k in range(len(THUNDER_KM)):
-        thunder(out / "sounds" / f"Thunder_{k}.wav", seed + 1500 + k, THUNDER_KM[k])
+        thunder(out / "sounds" / f"Thunder_{k}.wav", THUNDER_SEED + k, THUNDER_KM[k])
 
     zscale = (zmax - zmin) / 512.0 * 100.0
     zloc = (zmin + zmax) / 2.0 * 100.0

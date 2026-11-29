@@ -66,6 +66,10 @@ func build(parent: Node3D, seed: int) -> void:
 	fire.name = "Fire"
 	fire.build(route, castle_s, castle, seed)
 	parent.add_child(fire)
+	for n in parent.get_children():
+		if n is WorldEnvironment:
+			parent.add_child(TransStorm.new((n as WorldEnvironment).environment.sky.sky_material))
+			break
 
 
 func _nearest_s(p: Vector2) -> float:

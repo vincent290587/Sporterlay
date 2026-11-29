@@ -13,6 +13,10 @@ uniform vec3 moon_color : source_color = vec3(0.95, 0.93, 0.85);
 uniform vec3 cloud_color : source_color = vec3(0.02, 0.02, 0.035);
 uniform float moon_size = 0.035;      // angular radius (rad)
 uniform float star_amount = 1.0;
+// lightning (TransStorm): 0..1, and the direction towards the strike
+uniform float flash = 0.0;
+uniform vec3 flash_dir = vec3(1.0, 0.0, 0.0);
+uniform vec3 flash_color : source_color = vec3(0.62, 0.64, 0.74);
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -86,6 +90,11 @@ void sky() {
 		float lit = exp(-ang / 0.25) * 0.6 + glow * 0.8;   // silver edges by the moon, red by the glow
 		vec3 cloud = cloud_color + moon_color * lit * 0.12 * (1.0 - smoothstep(0.55, 0.8, n)) + glow_color * glow * 0.25;
 		col = mix(col, cloud, cover);
+	}
+	// lightning: the whole sky lights up a little, the clouds towards the strike much more
+	if (flash > 0.0) {
+		float toward = pow(max(dot(d, flash_dir), 0.0), 6.0);
+		col += flash_color * flash * (toward * 1.2 + 0.08);
 	}
 	col = mix(col, ground_color, smoothstep(0.0, -0.08, h));
 	COLOR = col;

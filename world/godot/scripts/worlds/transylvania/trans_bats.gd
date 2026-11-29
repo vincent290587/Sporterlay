@@ -2,14 +2,19 @@ class_name TransBats
 extends RefCounted
 ## Bats all over the world: lone bats and small groups fluttering over the road
 ## everywhere, more and in bigger groups the nearer the castle, and two big flocks
-## circling the great tower and the keep. One MultiMesh, flown entirely on the GPU
-## (bat.gdshader): each instance sits at its orbit's centre, its custom data is
-## (radius, angular speed, height above the centre, phase).
+## round the great tower and the keep. One MultiMesh, flown entirely on the GPU
+## (bat_hunt.gdshader, as the Unreal version's ABatSwarm): each instance sits at its
+## circle's centre, its custom data is (radius, angular speed, height above the centre,
+## phase); the bat hunts in fast loops and eights round a point drifting along that circle.
+## Life size: 25-45 cm across.
 
 const FLOCKS_NEAR := 25.0     # m of road between groups at the castle...
 const FLOCKS_FAR := 120.0     # ...and far from it
 const NEAR := 150.0           # within this (m of road) of the castle it's densest
 const FAR := 1800.0           # beyond this it's sparsest
+
+const SPAN := Vector2(0.25, 0.45)   # m wingspan
+const MESH_SPAN := 1.5              # m across, _mesh()
 
 static var placed: Array = []   # [centre, scale, Color(radius, speed, height, phase)], for export_data
 
@@ -23,7 +28,7 @@ static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCa
 	for f: Array in [[Vector3(-27.0, 0.0, -26.0), 26, 58.0], [Vector3(-27.0, 0.0, 4.0), 14, 44.0]]:
 		for _j in int(f[1]):
 			var r := rng.randf_range(10.0, 38.0)
-			bats.append([castle._w(f[0]), rng.randf_range(0.9, 1.5),
+			bats.append([castle._w(f[0]), _size(rng),
 				Color(r, _speed(rng, r), float(f[2]) + rng.randf_range(-8.0, 12.0), rng.randf() * TAU)])
 
 	# groups along the whole loop, either side of the road
@@ -39,7 +44,7 @@ static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCa
 			# low over the road, through the torchlight and in front of the mist (a black
 			# bat against the night sky can't be seen)
 			var r := rng.randf_range(4.0, 14.0)
-			bats.append([centre, rng.randf_range(1.0, 1.6),
+			bats.append([centre, _size(rng),
 				Color(r, _speed(rng, r), rng.randf_range(3.0, 9.0) + near * 5.0, rng.randf() * TAU)])
 		s += lerpf(FLOCKS_NEAR, FLOCKS_FAR, 1.0 - near) * rng.randf_range(0.6, 1.4)
 
@@ -56,7 +61,7 @@ static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCa
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/bat.gdshader")
+	mat.shader = load("res://shaders/bat_hunt.gdshader")
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# the shader moves them off their centres: cover the whole world
@@ -66,7 +71,12 @@ static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCa
 	print("  bats: %d" % bats.size())
 
 
-## Flying at 4.5-8 m/s round the orbit, a third of them the other way.
+## The instance scale for a bat SPAN across.
+static func _size(rng: RandomNumberGenerator) -> float:
+	return rng.randf_range(SPAN.x, SPAN.y) / MESH_SPAN
+
+
+## Round the circle at 4.5-8 m/s (the hunting ground drifts at a third of that), a third of them the other way.
 static func _speed(rng: RandomNumberGenerator, r: float) -> float:
 	return rng.randf_range(4.5, 8.0) / r * (-1.0 if rng.randf() < 0.3 else 1.0)
 

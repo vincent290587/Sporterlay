@@ -69,8 +69,18 @@ Properly dark, on purpose. `scripts/worlds/transylvania/`:
   distance, the nearest 4 with shadows.
 - **`TransBats`**: big flocks round the great tower and the keep, and small groups
   low over the road all round the loop, closer together and bigger near the castle.
-  One MultiMesh flown entirely in `bat.gdshader` (orbit and wingbeat from per-instance
-  custom data); they're lit, so the torches catch them.
+  Life size (25-45 cm across). One MultiMesh flown entirely in `bat_hunt.gdshader`, as in
+  the Unreal version: each hunts in fast loops and figures of eight (6-15 m across,
+  10.5-15.5 m/s, a flutter, now and then a dive) round a point drifting slowly round its
+  circle (per-instance custom data), pointed along its flight and banked into the turns;
+  they're lit, so the torches catch them.
+- **`TransStorm`**: lightning every 15-45 s, 1.5-7 km off: a directional flash in 2-4
+  pulses (shadows away from the strike), the sky lit towards it (`night_sky.gdshader`'s
+  `flash`), a jagged bolt (`bolt.gdshader`, unshaded, not fogged), and the thunder after
+  the time sound takes to arrive (capped at 9 s), quieter further off. The six clips
+  (`assets/sounds/thunder_*.ogg`, near to far) are made by `tools/thunder_clips.py` from
+  the Unreal version's physical model (`trans_prep.thunder_samples`). `--stormhold=T`
+  strikes at T s, ahead, and holds the flash for 2 s (for screenshots).
 - **`TransScenery`**: spruce, late-autumn beech, dead and twisted trees (more near the
   castle and in the hollows), rocks, ferns, black pools. The mist is a FogVolume
   (`mist.gdshader`) below `TransLand.MIST` over a thin volumetric haze; the height fog
