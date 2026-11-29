@@ -14,9 +14,9 @@
 namespace
 {
 	constexpr float Gravity = 9.81f;
-	constexpr float WheelInertiaKg = 1.0f;  // two wheels' rotational inertia, as extra mass
+	constexpr float WheelInertiaKg = 1.3f;  // two gravel wheels' rotational inertia, as extra mass
 	constexpr float MinDriveSpeed = 1.0f;   // m/s; caps the push force P / v when starting off
-	constexpr float MaxSpeed = 30.0f;       // m/s, ~108 km/h
+	constexpr float MaxSpeed = 38.0f / 3.6f; // m/s: 38 km/h, downhill too
 	constexpr float PhysicsStep = 1.0f / 120.0f;
 }
 

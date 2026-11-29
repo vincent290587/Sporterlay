@@ -29,13 +29,13 @@ public:
 
 	// --- physics (Config: [/Script/SporterlayWorld.RiderPawn] in DefaultGame.ini) ---
 	UPROPERTY(EditAnywhere, Config, Category = "Rider|Physics", meta = (Units = "kg"))
-	float TotalMassKg = 84.0f;  // rider + bike
+	float TotalMassKg = 86.0f;  // rider + a ~10 kg gravel bike
 
 	UPROPERTY(EditAnywhere, Config, Category = "Rider|Physics")
-	float CdA = 0.32f;  // m², road bike on the hoods
+	float CdA = 0.38f;  // m², gravel bike: upright on flared bars, wide tyres
 
 	UPROPERTY(EditAnywhere, Config, Category = "Rider|Physics")
-	float Crr = 0.004f;
+	float Crr = 0.008f;  // 40-45 mm gravel tyres on a mixed road
 
 	UPROPERTY(EditAnywhere, Config, Category = "Rider|Physics")
 	float AirDensity = 1.225f;  // kg/m³

@@ -309,6 +309,6 @@ come.
 A new world is a class with `route` and `build(parent, seed)`, registered in
 `main.gd`'s `worlds`.
 
-Rider tuning is at the top of `rider.gd`: with 85 kg, CdA 0.32 and Crr 0.004, 250 W
-gives ~37 km/h on the flat. Look tuning: colours at the top of each world's terrain script and `meshes.gd`,
+Rider tuning is at the top of `rider.gd`: a gravel bike: 86 kg, CdA 0.38, Crr 0.008, capped
+at 38 km/h; 250 W gives ~33 km/h on the flat, 19 km/h at 4 %, 11 km/h at 8 %. Look tuning: colours at the top of each world's terrain script and `meshes.gd`,
 light and fog in each world's `Look.apply()` overrides.
