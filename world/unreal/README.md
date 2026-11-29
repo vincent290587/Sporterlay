@@ -82,6 +82,9 @@ rebuilt in Unreal as `/Game/Transylvania/Transylvania`:
   `trans_prep.thunder`: N-waves from every few metres of a tortuous channel (leader, branches,
   a long run in the cloud), spread in time by their distance, loudest square-on, muffled by the
   air, then the valley's echoes; stereo.
+- The moon is the real one: `trans_prep.moon_texture` projects the near side from NASA's LRO
+  colour map (public domain, downloaded once into `Generated/_cache`; needs Pillow) into a disc
+  the sky material draws where the moon stands, a little more contrast than the map.
 - Bats hunt fast (10.5-15.5 m/s) in loops and figures of eight 6-15 m across, with a flutter and dives, round a point drifting
   slowly round a tower or along the road, pointed along their flight and banked into turns.
   `-stormhold=T` strikes at T s and holds the flash for 2 s (for screenshots).

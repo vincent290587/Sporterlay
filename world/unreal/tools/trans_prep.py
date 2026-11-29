@@ -279,6 +279,59 @@ def split_windows(out):
     return counts
 
 
+MOON_MAP_URL = "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_2k.tif"   # NASA LRO, public domain
+MOON_PX = 1024
+MOON_CONTRAST = 1.3
+MOON_SATURATION_CUT = 0.3
+
+
+def moon_texture(path):
+    """The moon's near side, as seen from Earth (north up), from NASA's LRO colour map
+    (equirectangular, downloaded once into Generated/_cache): an orthographic projection into an
+    RGBA disc, the alpha its antialiased edge, a touch of limb darkening. Needs Pillow (the map
+    is an LZW TIFF). Returns False when it can't be had: the build then keeps a plain disc."""
+    import urllib.request
+    try:
+        from PIL import Image
+    except ImportError:
+        print("moon: no Pillow, plain disc")
+        return False
+    cache = GENERATED / "_cache" / "lroc_color_poles_2k.tif"
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            urllib.request.urlretrieve(MOON_MAP_URL, cache)
+        except OSError as e:
+            print(f"moon: can't download the LRO map ({e}): plain disc")
+            return False
+    src = np.asarray(Image.open(cache).convert("RGB"), dtype=np.float32) / 255.0
+    h, w, _ = src.shape
+    s = (np.arange(MOON_PX) + 0.5) / MOON_PX * 2 - 1
+    x, y = np.meshgrid(s, -s)   # x right, y up
+    r2 = x * x + y * y
+    z = np.sqrt(np.clip(1 - r2, 0, 1))
+    lat = np.arcsin(np.clip(y, -1, 1))
+    lon = np.arctan2(x, z)   # 0 at the centre of the near side
+    u = (lon / (2 * np.pi) + 0.5) * w
+    v = (0.5 - lat / np.pi) * h
+    # bilinear
+    u0, v0 = np.floor(u - 0.5).astype(int), np.floor(v - 0.5).astype(int)
+    fu, fv = (u - 0.5 - u0)[..., None], (v - 0.5 - v0)[..., None]
+    g = lambda a, b: src[np.clip(b, 0, h - 1), a % w]
+    rgb = (g(u0, v0) * (1 - fu) + g(u0 + 1, v0) * fu) * (1 - fv) + (g(u0, v0 + 1) * (1 - fu) + g(u0 + 1, v0 + 1) * fu) * fv
+    # the map is flat; the moon seen at night has darker seas against bright highlands
+    lum = rgb.mean(-1, keepdims=True)
+    rgb = np.clip(lum.mean() + (rgb - lum.mean()) * MOON_CONTRAST, 0, 1) * (1 - MOON_SATURATION_CUT) + \
+        np.clip(lum.mean() + (lum - lum.mean()) * MOON_CONTRAST, 0, 1) * MOON_SATURATION_CUT
+    rgb *= (0.82 + 0.18 * z)[..., None]          # the full moon darkens only a little at the limb
+    # the edge antialiased, and clear 2 px inside the border: the clamped texture repeats its
+    # border pixels outwards (they drew a cross through the sky)
+    edge = np.clip((1 - np.sqrt(r2)) * MOON_PX / 2 - 2.0, 0, 1)
+    rgba = np.concatenate([rgb * edge[..., None], edge[..., None]], -1)   # black outside the disc
+    Image.fromarray((np.clip(rgba, 0, 1) * 255).astype(np.uint8), "RGBA").save(path)
+    return True
+
+
 def srgb_u8(lin):
     """Linear 0..1 -> the byte Unreal reads back as that value (vertex colours are sRGB)."""
     lin = np.clip(lin, 0, 1)
@@ -489,6 +542,7 @@ def main():
                     f"{b['speed']:.4f},{b['height'] * 100:.0f},{b['phase']:.3f}\n")
     counts = {name: to_unreal_mesh(ex, out, name) for name in MESHES}
     windows = split_windows(out)
+    moon = moon_texture(out / "T_Moon.png")
     (out / "sounds").mkdir(exist_ok=True)
     for k in range(len(THUNDER_KM)):
         thunder(out / "sounds" / f"Thunder_{k}.wav", seed + 1500 + k, THUNDER_KM[k])
@@ -519,7 +573,7 @@ def main():
         "castle_fwd": [fw[0], fw[2], fw[1]], "castle_right": [rt[0], rt[2], rt[1]],
         "castle_s_m": meta["castle_s"],
         "moon_dir_unreal": [md[0], md[2], md[1]],
-        "thunder": [f"sounds/Thunder_{k}.wav" for k in range(len(THUNDER_KM))], "props": "props.csv",
+        "thunder": [f"sounds/Thunder_{k}.wav" for k in range(len(THUNDER_KM))], "props": "props.csv", "moon_texture": "T_Moon.png" if moon else None,
         "flames": ["flames_verts.f32", "flames_tris.i32", "flames_uvs.f32", "flames_colors.u8", "flames_groups.i32"],
     }
     (out / "landscape.json").write_text(json.dumps(info, indent=2))

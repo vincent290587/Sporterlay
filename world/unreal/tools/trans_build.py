@@ -64,6 +64,8 @@ VOLUMETRIC_ALBEDO = (0.28, 0.3, 0.42)   # brighter glowed pink in the sky light
 SKY_DOME_CM = 2.0e6               # star dome radius (20 km, past the far land)
 STAR_DENSITY = 900.0              # noise frequency on the unit sphere: more, smaller stars
 MOON_DISC_DEG = 3.0
+MOON_GLOW = 0.4                # the disc (LRO albedo, ~0.3-0.6) at the night exposure: bright, not burnt white
+MOON_HALO = 0.03
 SKY_LIGHT = 7.0                    # x the captured sky: Godot's blue ambient (0.16, 0.18, 0.32 at 0.45)
 STAR_GLOW = 3.0
 STAR_CELLS = 300.0   # stars: cells per unit of direction; one in STAR_SHARE holds a star
@@ -335,23 +337,53 @@ def sky_material(info):
     star = mul(m, has3, dot_, -150, 500)
     stars = mul(m, mul(m, star, t_up, -50, 450), scalar(m, STAR_GLOW, -200, 600), 50, 450)
     sky = add(m, sky, stars, -450, 0)
-    # the moon: a disc with seas and a soft halo
+    # the moon: the real one (trans_prep's disc from NASA's LRO map, north up), a faint halo
     mdot = node(m, unreal.MaterialExpressionDotProduct, -1350, 700)
     wire(m, dirn, mdot, "A")
     wire(m, vec3(m, md, -1500, 700), mdot, "B")
-    disc = node(m, unreal.MaterialExpressionSmoothStep, -1200, 700)
-    wire(m, mdot, disc, "Value")
-    wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.5)), -1350, 800), disc, "Min")
-    wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.45)), -1350, 850), disc, "Max")
-    seas = node(m, unreal.MaterialExpressionNoise, -1350, 950, scale=70.0, levels=3, output_min=0.5, output_max=1.0)
-    wire(m, dirn, seas, "Position")
-    moon = mul(m, mul(m, disc, seas, -1050, 750), scalar(m, 0.8, -1200, 1000), -900, 750)   # brighter blooms the seas away
-    ms = node(m, unreal.MaterialExpressionSaturate, -1200, 1100)
+    tex = import_texture(info["moon_texture"], f"{ASSETS}/Textures", "T_Moon") if info.get("moon_texture") else None
+    if tex:
+        # on a dome 20 km out the streamer would only ever load a blurry low mip
+        tex.set_editor_property("never_stream", True)
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_SKYBOX)
+        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SHARPEN5)   # ~60 px on screen
+        eal.save_loaded_asset(tex)
+        # the disc's UV: the direction's offset from the moon along its right and up, over its radius
+        mdv = unreal.Vector(*md)
+        right = unreal.Vector(0, 0, 1).cross(mdv).normal()
+        upv = mdv.cross(right).normal()
+        k = 0.5 / math.sin(math.radians(MOON_DISC_DEG * 0.5))
+        du = node(m, unreal.MaterialExpressionDotProduct, -1350, 900)
+        wire(m, dirn, du, "A")
+        wire(m, vec3(m, (right.x * k, right.y * k, right.z * k), -1500, 900), du, "B")
+        dv = node(m, unreal.MaterialExpressionDotProduct, -1350, 1000)
+        wire(m, dirn, dv, "A")
+        wire(m, vec3(m, (-upv.x * k, -upv.y * k, -upv.z * k), -1500, 1000), dv, "B")
+        uv_in = node(m, unreal.MaterialExpressionAppendVector, -1200, 950)
+        wire(m, du, uv_in, "A")
+        wire(m, dv, uv_in, "B")
+        uv = node(m, unreal.MaterialExpressionAdd, -1100, 950, const_b=0.5)
+        wire(m, uv_in, uv, "A")
+        ts = node(m, unreal.MaterialExpressionTextureSample, -950, 900, texture=tex)
+        wire(m, uv, ts, "UVs")
+        # cut to the disc by direction (the clamped texture repeats its border outwards)
+        disc = node(m, unreal.MaterialExpressionSmoothStep, -950, 1050)
+        wire(m, mdot, disc, "Value")
+        wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.505)), -1100, 1100), disc, "Min")
+        wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.49)), -1100, 1150), disc, "Max")
+        moon = mul(m, mul(m, ts, disc, -650, 950, "RGB"), scalar(m, MOON_GLOW, -800, 1050), -500, 950)
+    else:
+        disc = node(m, unreal.MaterialExpressionSmoothStep, -1200, 700)
+        wire(m, mdot, disc, "Value")
+        wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.5)), -1350, 800), disc, "Min")
+        wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.45)), -1350, 850), disc, "Max")
+        moon = mul(m, mul(m, disc, scalar(m, 0.45, -1350, 950), -1050, 750), vec3(m, (0.85, 0.9, 1.0), -1050, 850), -900, 750)
+    ms = node(m, unreal.MaterialExpressionSaturate, -1200, 1150)
     wire(m, mdot, ms)
-    halo = node(m, unreal.MaterialExpressionPower, -1050, 1100, const_exponent=1500.0)
+    halo = node(m, unreal.MaterialExpressionPower, -1050, 1150, const_exponent=1500.0)
     wire(m, ms, halo, "Base")
-    moon = add(m, moon, mul(m, halo, scalar(m, 0.12, -1050, 1200), -900, 1100), -750, 900)
-    sky = add(m, sky, mul(m, moon, vec3(m, (0.85, 0.9, 1.0), -750, 1000), -600, 900), -300, 300)
+    moon = add(m, moon, mul(m, halo, vec3(m, (MOON_HALO * 0.85, MOON_HALO * 0.9, MOON_HALO), -1050, 1250), -900, 1150), -400, 1000)
+    sky = add(m, sky, moon, -300, 300)
     # lightning: the sky lights up a little, much more towards the strike
     mpc = sky_parameters()
     fl = node(m, unreal.MaterialExpressionCollectionParameter, -1350, 1350, collection=mpc, parameter_name="Flash")
@@ -543,6 +575,25 @@ def window_material(path, colour):
     mel.connect_material_property(k, "", MP.MP_EMISSIVE_COLOR)
     mel.recompile_material(m)
     return m
+
+
+def import_texture(rel, dest, name):
+    """A PNG from the prep output as a clamped sRGB texture asset."""
+    t = unreal.AssetImportTask()
+    t.set_editor_property("filename", os.path.join(DATA, rel))
+    t.set_editor_property("destination_path", dest)
+    t.set_editor_property("destination_name", name)
+    t.set_editor_property("automated", True)
+    t.set_editor_property("replace_existing", True)
+    t.set_editor_property("save", True)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
+    tex = load(f"{dest}/{name}")
+    if tex:
+        tex.set_editor_property("srgb", True)
+        tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+        eal.save_loaded_asset(tex)
+    return tex
 
 
 def flame_card_material(path, tex_path, frames):
