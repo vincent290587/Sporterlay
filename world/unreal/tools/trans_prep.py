@@ -127,6 +127,7 @@ def layers(xs, meta, h, road_dist, density, seed):
     return w
 
 
+BAT_SPAN_M = (0.25, 0.45)
 THUNDER_RATE = 44100
 THUNDER_S = 16.0
 THUNDER_KM = [1.6, 2.2, 3.2, 4.2, 5.5, 6.8]   # the six clips, near to far (the storm picks by distance)
@@ -479,10 +480,12 @@ def main():
             f.write(f"{r['x'] * 100:.0f},{r['z'] * 100:.0f},{z * 100:.0f},rock{v},{r['size'] * 0.55:.2f},0,{rng.uniform(0, 360):.0f}\n")
     fires = fire_props(ex, out, h, xs, road, seed)
     bats = np.genfromtxt(ex / "bats.csv", delimiter=",", names=True)
+    # the scale is the wingspan in m (trans_build makes the bat 1 m across): life size, not Godot's
+    spans = np.random.default_rng(seed + 2300).uniform(*BAT_SPAN_M, len(bats))
     with open(out / "bats.csv", "w") as f:
         f.write("X,Y,Z,Scale,Radius,Speed,Height,Phase\n")
-        for b in bats:
-            f.write(f"{b['x'] * 100:.0f},{b['z'] * 100:.0f},{b['y'] * 100:.0f},{b['scale']:.3f},{b['radius'] * 100:.0f},"
+        for b, span in zip(bats, spans):
+            f.write(f"{b['x'] * 100:.0f},{b['z'] * 100:.0f},{b['y'] * 100:.0f},{span:.3f},{b['radius'] * 100:.0f},"
                     f"{b['speed']:.4f},{b['height'] * 100:.0f},{b['phase']:.3f}\n")
     counts = {name: to_unreal_mesh(ex, out, name) for name in MESHES}
     windows = split_windows(out)
