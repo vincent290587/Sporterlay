@@ -47,8 +47,8 @@ On Linux, `--demo` Sporterlay sends demo power too.
 
 `Config/DefaultGame.ini`, `[/Script/SporterlayWorld.RiderPawn]`: `TotalMassKg` (rider +
 bike), `CdA`, `Crr`, `AirDensity`, `DrivetrainEfficiency`. The defaults are a gravel bike on
-wide tyres (86 kg, CdA 0.38, Crr 0.008, as Godot's `rider.gd`), capped at 38 km/h
-(`MaxSpeed` in `RiderPawn.cpp`): 250 W gives ~33 km/h flat, 19 km/h at 4 %, 11 km/h at 8 %. The port must match Sporterlay's `world_port` (settings.json, default 47810).
+50-55 mm tyres (86 kg, CdA 0.39, Crr 0.010, as Godot's `rider.gd`), capped at 38 km/h
+(`MaxSpeed` in `RiderPawn.cpp`): 250 W gives ~32 km/h flat, 18 km/h at 4 %, 11 km/h at 8 %. The port must match Sporterlay's `world_port` (settings.json, default 47810).
 
 On the pawn (place one in the level to edit it, or subclass it in Blueprint): `EyeHeight`,
 `LaneOffset` (keep right), `LookAhead` (how far ahead the camera aims). On the route:

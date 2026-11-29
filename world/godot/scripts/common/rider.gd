@@ -4,14 +4,14 @@ extends Node3D
 ## route: climbs slow you down on screen, but nothing reaches the trainer.
 
 const GRAVITY := 9.81
-const WHEEL_INERTIA_KG := 1.3     # both wheels' rotational inertia, as extra mass (gravel wheels)
+const WHEEL_INERTIA_KG := 1.5     # both wheels' rotational inertia, as extra mass (50-55 mm tyres)
 const MIN_DRIVE_SPEED := 1.0      # m/s; caps the push force P / v when starting off
 const MAX_SPEED := 38.0 / 3.6     # m/s: 38 km/h, downhill too
 const STEP := 1.0 / 120.0
 
 var total_mass_kg := 86.0         # rider + a ~10 kg gravel bike
-var cda := 0.38                   # gravel bike: upright on flared bars, wide tyres
-var crr := 0.008                  # 40-45 mm gravel tyres on a mixed road
+var cda := 0.39                   # gravel bike: upright on flared bars, fat tyres
+var crr := 0.010                  # 50-55 mm gravel tyres on a mixed road
 var air_density := 1.225
 var drivetrain_efficiency := 0.976
 var eye_height := 1.55
