@@ -54,14 +54,14 @@ BLOOM = 0.5
 SATURATION = 0.85
 HAZE = {"fog_density": 0.006, "fog_height_falloff": 0.2, "start_distance": 0.0, "fog_max_opacity": 1.0}
 HAZE_COLOUR = (0.045, 0.05, 0.09)
-MIST = {"fog_density": 0.12, "fog_height_falloff": 0.6, "fog_height_offset": 0.0}   # below the mist line
+MIST = {"fog_density": 0.22, "fog_height_falloff": 0.45, "fog_height_offset": 0.0}   # below the mist line
 VOLUMETRIC = {"volumetric_fog_scattering_distribution": 0.3, "volumetric_fog_extinction_scale": 0.8,
               "volumetric_fog_distance": 14000.0, "volumetric_fog_start_distance": 0.0}
-VOLUMETRIC_ALBEDO = (0.55, 0.6, 0.75)
+VOLUMETRIC_ALBEDO = (0.28, 0.3, 0.42)   # brighter glowed pink in the sky light
 SKY_DOME_CM = 2.0e6               # star dome radius (20 km, past the far land)
 STAR_DENSITY = 900.0              # noise frequency on the unit sphere: more, smaller stars
 MOON_DISC_DEG = 3.0
-SKY_LIGHT = 6.0                    # x the captured sky: Godot's blue ambient (0.16, 0.18, 0.32 at 0.45)
+SKY_LIGHT = 7.0                    # x the captured sky: Godot's blue ambient (0.16, 0.18, 0.32 at 0.45)
 STAR_GLOW = 3.0
 STAR_CELLS = 300.0   # stars: cells per unit of direction; one in STAR_SHARE holds a star
 STAR_SHARE = 0.004
