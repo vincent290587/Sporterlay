@@ -21,45 +21,42 @@ FVector ABatSwarm::Position(const FBat& B, float T) const
 	// the hunting ground drifts slowly round the CSV circle (round a tower, along the road)...
 	const float A = B.Phase + B.Speed * RoamPace * T;
 	const FVector Ground = B.Centre + FVector(FMath::Cos(A) * B.Radius, FMath::Sin(A) * B.Radius, B.Height);
-	// ...and the bat hunts insects in tight loops round it: a circle or a figure of eight, a few
-	// metres across, a loop every two to four seconds, the eight turned its own way
+	// ...and the bat hunts insects in loops round it: a circle or a figure of eight, 6-15 m
+	// across, flown fast (8-12 m/s), the eight turned its own way
 	const float Seed = FMath::Frac(B.Phase * 7.31f);
-	const float L = FMath::Clamp(B.Radius * 0.25f, 250.0f, 700.0f);
-	const float W = (B.Speed >= 0.0f ? 1.0f : -1.0f) * FMath::Lerp(1.6f, 3.0f, FMath::Frac(Seed * 13.7f));
+	const float L = FMath::Clamp(B.Radius * 0.4f, 300.0f, 750.0f);
+	const float Speed = FMath::Lerp(800.0f, 1200.0f, FMath::Frac(Seed * 13.7f));
+	const bool bEight = Seed >= 0.45f;
+	// an eight's path is ~1.5x a circle's per turn of U (same speed: slower U)
+	const float W = (B.Speed >= 0.0f ? 1.0f : -1.0f) * Speed / (L * (bEight ? 1.5f : 1.0f));
 	const float U = W * T + B.Phase;
-	FVector2D Loop;
-	if (Seed < 0.45f)
-	{
-		Loop = FVector2D(FMath::Cos(U), FMath::Sin(U)) * L;
-	}
-	else
-	{
-		Loop = FVector2D(FMath::Sin(U) * L, FMath::Sin(2.0f * U) * L * 0.55f);   // a lemniscate
-	}
+	FVector2D Loop = bEight ? FVector2D(FMath::Sin(U) * L, FMath::Sin(2.0f * U) * L * 0.55f)   // a lemniscate
+		: FVector2D(FMath::Cos(U), FMath::Sin(U)) * L;
 	const float Turn = Seed * 2.0f * PI;
 	Loop = FVector2D(Loop.X * FMath::Cos(Turn) - Loop.Y * FMath::Sin(Turn), Loop.X * FMath::Sin(Turn) + Loop.Y * FMath::Cos(Turn));
-	// jinks, a bob, and now and then a sharp dive after something
+	// a bob, and now and then a dive after something
 	const float P = B.Phase * 3.0f;
-	const FVector Jink(25.0f * FMath::Sin(T * 23.0f + P) + 18.0f * FMath::Sin(T * 37.0f + 2.0f * P),
-		25.0f * FMath::Sin(T * 29.0f + 1.3f * P) + 18.0f * FMath::Sin(T * 41.0f + P), 0.0f);
-	const float Dive = -180.0f * FMath::Pow(FMath::Max(0.0f, FMath::Sin(T * 0.9f + P)), 12.0f);
-	const float Bob = 60.0f * FMath::Sin(T * 2.1f + P) + 30.0f * FMath::Sin(T * 5.3f + 1.7f * P);
-	return Ground + FVector(Loop.X, Loop.Y, Bob + Dive) + Jink;
+	const float Dive = -150.0f * FMath::Pow(FMath::Max(0.0f, FMath::Sin(T * 0.9f + P)), 12.0f);
+	const float Bob = 50.0f * FMath::Sin(T * 1.7f + P) + 25.0f * FMath::Sin(T * 3.1f + 1.7f * P);
+	return Ground + FVector(Loop.X, Loop.Y, Bob + Dive);
 }
 
 FTransform ABatSwarm::At(const FBat& B, float T) const
 {
-	// pointing where it flies (the mesh's head is +Y, its back +Z), banked into the turn
-	constexpr float Dt = 0.04f;
+	// pointing along the smooth flight (the mesh's head is +Y, its back +Z), banked into the turn
+	constexpr float Dt = 0.05f;
 	const FVector P0 = Position(B, T - Dt), P1 = Position(B, T), P2 = Position(B, T + Dt);
 	const FVector V = (P2 - P0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	const FVector Acc = (P2 - 2.0f * P1 + P0) / (Dt * Dt);
-	// bank: the sideways pull of the turn against gravity
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, V).GetSafeNormal();
-	const float Bank = FMath::Clamp(FMath::Atan2(FVector::DotProduct(Acc, Side), 981.0f), -1.0f, 1.0f);
+	const float Bank = FMath::Clamp(0.7f * FMath::Atan2(FVector::DotProduct(Acc, Side), 981.0f), -MaxBank, MaxBank);
 	const FVector Up = FQuat(V, -Bank).RotateVector(FVector::UpVector);
 	const FRotator R = FRotationMatrix::MakeFromYZ(V, Up).Rotator();
-	return FTransform(R, P1, FVector(B.Scale));
+	// the erratic flutter of a hunting bat: a small sideways twitch, the heading left alone
+	const float Q = B.Phase * 5.0f;
+	const FVector Flutter = Side * (12.0f * FMath::Sin(T * 17.0f + Q) + 8.0f * FMath::Sin(T * 29.0f + 2.0f * Q))
+		+ FVector(0.0f, 0.0f, 8.0f * FMath::Sin(T * 23.0f + Q));
+	return FTransform(R, P1 + Flutter, FVector(B.Scale));
 }
 
 void ABatSwarm::BeginPlay()
