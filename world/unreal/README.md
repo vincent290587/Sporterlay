@@ -50,10 +50,35 @@ On the pawn (place one in the level to edit it, or subclass it in Blueprint): `E
 `LaneOffset` (keep right), `LookAhead` (how far ahead the camera aims). On the route:
 `GradeWindow` (grade measured over ±15 m), `SegmentLength`, `RoadWidth`.
 
+## Transylvania
+
+The Godot world's dusk ride to the vampire's castle (`world/godot/scripts/worlds/transylvania`),
+rebuilt in Unreal as `/Game/Transylvania/Transylvania`:
+
+    sh tools/trans_build.sh [seed]     # prep (runs the Godot export) + headless build, ~5 min
+
+- `tools/trans_prep.py`: the Godot export (`TransWorld.export_data`: heights, road, trees,
+  rocks, fires, bats, the castle and every torch/brazier/cross baked into meshes) into 1 m
+  landscapes, paint layers with Riverlands' layer names (dark heath, forest litter, mud in
+  the misty hollows, scree on the crag), a flame texture and three synthesised thunderclaps.
+- `tools/trans_build.py` (reuses `riverlands_build.py`): Godot's navy night sky on a sky dome
+  (stars, the moon with seas, an afterglow), the moon as the light behind the castle, fixed
+  dark exposure, haze and mist below the mist line; the castle with glowing windows, flames,
+  `AFireField` (24 flickering point lights follow the fires nearest the camera, 4 with
+  shadows), autumn beech and bare dead trees, mossy boulders, black pools, `ABatSwarm`.
+- Thunder: `ALightningStorm` strikes every 15-45 s 1.5-7 km away: a directional flash in
+  2-4 pulses, the sky lights up towards the strike, a jagged bolt with branches, and the
+  thunder after the time sound takes to arrive (capped at 9 s), quieter further off.
+  `-stormhold=T` strikes at T s and holds the flash for 2 s (for screenshots).
+
+Open it with the map on the command line: `UnrealEditor SporterlayWorld.uproject
+/Game/Transylvania/Transylvania -game` (the default map is Riverlands). Dev box (7900 XT,
+1080p): ~100 fps average, 1 % lows 59-71.
+
 ## Running on the ride PC
 
-The Megascans (`Content/Fab`, licensed, not in the public repo) and the built Riverlands level
-and trees (`Content/Riverlands`, git-ignored) travel as a zip, ~1.3 GB:
+The Megascans (`Content/Fab`, licensed, not in the public repo) and the built levels and trees
+(`Content/Riverlands`, `Content/Transylvania`, git-ignored) travel as a zip, ~1.3 GB:
 
     python tools/bundle_content.py --bundle riverlands-content.zip     # on the dev box
     python tools/bundle_content.py --unbundle riverlands-content.zip   # on the ride PC
