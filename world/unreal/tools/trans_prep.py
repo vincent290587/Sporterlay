@@ -261,6 +261,10 @@ def main():
     hf -= FAR_SINK * (1 - rp.smoothstep(core_half - 8.0, core_half - 1.0, fedge))
     (out / "far_layers").mkdir(exist_ok=True)
     fw8 = rp.to_u8_weights(rp.far_layers(fxs, hf, fedge, core_half, seed))
+    # Riverlands' far land is meadow ("Grass"): bright green that reads as glowing under the night
+    # ambient at the mountains' feet. Here it's the dark heath instead.
+    fw8["Heath"] = (fw8["Heath"].astype(np.int32) + fw8["Grass"]).clip(0, 255).astype(np.uint8)
+    fw8["Grass"] = np.zeros_like(fw8["Grass"])
     for name in LAYERS:
         rp.png(out / "far_layers" / f"{name}.png", fw8[name], 8)
 
