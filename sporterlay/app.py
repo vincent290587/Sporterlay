@@ -32,7 +32,7 @@ from .ride import Ride
 from .settings import Settings, config_dir
 from .summary import summarize
 from .webscreen import WebScreen, ride_state, workout_key, workout_payload
-from .world import WORLDS, WorldLink, WorldProcess, find_program
+from .world import WORLDS, WorldLink, WorldProcess, is_unreal, program_for
 from .sources import AntSource, DemoSource
 from .workout import parse_zwo
 from .workoutdb import load_workout_db
@@ -1275,15 +1275,16 @@ class App:
 
     def _world_menu(self, vm, act):
         s = self.settings
-        program = find_program(s.world_program)
+        unreal = is_unreal(s.world_name)
+        program = program_for(s.world_name, s)
         running = self.world_proc.running
         label = WORLDS.get(s.world_name, s.world_name)
         if running:
             act("Stop the virtual world", self.stop_world, menu=vm)
             act("Restart it", self.start_world, menu=vm)
         else:
-            act(f"Start the virtual world  ({label}, seed {s.world_seed})", self.start_world,
-                enabled=program is not None, menu=vm)
+            act(f"Start the virtual world  ({label}" + ("" if unreal else f", seed {s.world_seed}") + ")",
+                self.start_world, enabled=program is not None, menu=vm)
         act("Send power to the virtual world", self.toggle_world, checked=s.world, menu=vm)
         vm.addSeparator()
         wm = vm.addMenu(f"World: {label}")
@@ -1292,19 +1293,21 @@ class App:
             grp.addAction(act(name, lambda key=key: self.set_world("world_name", key),
                               checked=s.world_name == key, menu=wm))
         sm = vm.addMenu(f"Seed: {s.world_seed}")
+        sm.setEnabled(not unreal)   # an Unreal level is built from one seed
         grp = QActionGroup(sm)
         for v in range(1, 11):
             grp.addAction(act(str(v), lambda v=v: self.set_world("world_seed", v), checked=s.world_seed == v, menu=sm))
         sm.addSeparator()
         act("Random seed", lambda: self.set_world("world_seed", random.randint(11, 9999)), menu=sm)
         vm.addSeparator()
-        act("Choose the world program…", self.choose_world_program, menu=vm)
+        act("Choose the Unreal program…" if unreal else "Choose the world program…", self.choose_world_program, menu=vm)
         info = self.world_proc.status if running and self.world_proc.status else (
-            str(program) if program else "World program not found: choose the exe or Godot")
+            str(program) if program else ("Unreal not found: choose UnrealEditor or the packaged world" if unreal
+                                          else "World program not found: choose the exe or Godot"))
         act(info, lambda: None, enabled=False, menu=vm)
 
     def start_world(self):
-        program = find_program(self.settings.world_program)
+        program = program_for(self.settings.world_name, self.settings)
         if program is None:
             self.flash("Virtual world: program not found (tray → Extras → Virtual world)")
             return
@@ -1323,11 +1326,13 @@ class App:
             self.start_world()   # restart with the new world / seed
 
     def choose_world_program(self):
-        start = self.settings.world_program or str(Path.home())
-        path, _ = QFileDialog.getOpenFileName(None, "Choose SporterlayWorld.exe or a Godot 4 binary", start,
-                                              "Programs (*.exe);;All files (*)")
+        key = "world_unreal_program" if is_unreal(self.settings.world_name) else "world_program"
+        title = ("Choose UnrealEditor or the packaged Unreal world" if key == "world_unreal_program"
+                 else "Choose SporterlayWorld.exe or a Godot 4 binary")
+        start = getattr(self.settings, key) or str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(None, title, start, "Programs (*.exe);;All files (*)")
         if path:
-            self._set("world_program", path)
+            self._set(key, path)
 
     def _toggle_upload(self):
         self._toggle("icu_auto_upload")

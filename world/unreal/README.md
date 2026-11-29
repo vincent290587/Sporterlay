@@ -34,8 +34,12 @@ Sporterlay ──UDP 127.0.0.1:47810, 4 Hz──▶ USporterlayLink ──▶ AR
    or clear Road Mesh if the landscape already has a road.
 5. Make the level the default map (*Project Settings → Maps & Modes*). The game mode is
    already set: it spawns a **RiderPawn**, which rides the first RideRoute in the level.
-6. In Sporterlay: tray → *Extras* → **Send power to the virtual world (Unreal)**. Press
-   Play. The corner text shows `W  km/h  grade  km  [Sporterlay]` once power arrives.
+6. In Sporterlay: tray → *Extras* → *Virtual world* → *World* → **Riverlands (Unreal)** or
+   **Transylvania (Unreal)**, then *Start the virtual world*: it runs the level with
+   `-game -port=<world_port>` in a packaged build under `world/unreal/build/`, or else the
+   Unreal editor (*Choose the Unreal program…* if it isn't found), and sends power to it. Or
+   press Play in the editor with *Send power to the virtual world* on. The corner text shows
+   `W  km/h  grade  km  [Sporterlay]` once power arrives.
 
 On Linux, `--demo` Sporterlay sends demo power too.
 

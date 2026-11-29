@@ -3,6 +3,8 @@
 #include "Common/UdpSocketBuilder.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Sockets.h"
@@ -18,6 +20,7 @@ bool USporterlayLink::DoesSupportWorldType(const EWorldType::Type WorldType) con
 void USporterlayLink::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	FParse::Value(FCommandLine::Get(), TEXT("port="), Port);   // -port=N (Sporterlay's tray launcher) wins over the ini
 	Socket = FUdpSocketBuilder(TEXT("SporterlayLink"))
 		.AsNonBlocking()
 		.BoundToAddress(FIPv4Address(127, 0, 0, 1))

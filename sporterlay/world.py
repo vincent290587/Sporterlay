@@ -15,6 +15,11 @@ The program is `settings.world_program` if set, else the exported
 `world/godot/build/SporterlayWorld.exe`, else a Godot 4 binary found in the usual
 places and run with `--path world/godot`. A fresh checkout has no `.godot/` cache, so
 the project is imported once first (headless), otherwise the window stays black.
+
+The Unreal levels (`world/unreal`, keys `unreal:<level>`) run with `<map> -game -port=`:
+`settings.world_unreal_program` if set, else a packaged `world/unreal/build/.../SporterlayWorld`,
+else an Unreal editor (Epic's install on Windows, ~/UnrealEngine on Linux) given the
+`.uproject`. Their seed is the one they were built from, so the tray's seed doesn't apply.
 """
 
 from __future__ import annotations
@@ -63,9 +68,50 @@ class WorldLink:
 
 
 # worlds offered in the tray (the world's `gallery` is a test bench, left out)
-WORLDS = {"valley": "Valley", "riverlands": "Riverlands", "transylvania": "Transylvania", "canyon": "Canyon", "endless": "Endless", "giant": "Giant Wetland"}
+WORLDS = {"valley": "Valley", "riverlands": "Riverlands", "transylvania": "Transylvania", "canyon": "Canyon", "endless": "Endless", "giant": "Giant Wetland",
+          "unreal:riverlands": "Riverlands (Unreal)", "unreal:transylvania": "Transylvania (Unreal)"}
+UNREAL_MAPS = {"unreal:riverlands": "/Game/Riverlands/Riverlands", "unreal:transylvania": "/Game/Transylvania/Transylvania"}
 
 PROJECT = Path(__file__).resolve().parent.parent / "world" / "godot"   # only in a source checkout
+UNREAL = Path(__file__).resolve().parent.parent / "world" / "unreal"
+UPROJECT = UNREAL / "SporterlayWorld" / "SporterlayWorld.uproject"
+
+
+def is_unreal(world: str) -> bool:
+    return world.startswith("unreal:")
+
+
+def is_unreal_editor(program: Path) -> bool:
+    return program.name.lower().startswith("unrealeditor")
+
+
+def find_unreal(configured: str) -> Optional[Path]:
+    """The program for the Unreal levels: a packaged build, or an editor (run with the .uproject,
+    -game), the engine version the project was built with first."""
+    if configured:
+        p = Path(configured)
+        return p if p.is_file() else None
+    exe = "SporterlayWorld.exe" if sys.platform == "win32" else "SporterlayWorld.sh"
+    packaged = sorted((UNREAL / "build").glob(f"*/{exe}")) if (UNREAL / "build").is_dir() else []
+    if packaged:
+        return packaged[0]
+    if not UPROJECT.is_file():
+        return None
+    try:
+        want = json.loads(UPROJECT.read_text(encoding="utf-8")).get("EngineAssociation", "")
+    except (OSError, ValueError):
+        want = ""
+    if sys.platform == "win32":
+        roots = sorted(Path(os.environ.get("ProgramFiles", "C:/Program Files"), "Epic Games").glob("UE_5.*"),
+                       key=lambda r: (r.name != f"UE_{want}", r.name), reverse=False)
+        found = [r / "Engine/Binaries/Win64/UnrealEditor.exe" for r in roots]
+    else:
+        found = [Path.home() / "UnrealEngine/Engine/Binaries/Linux/UnrealEditor"]
+    return next((p for p in found if p.is_file()), None)
+
+
+def program_for(world: str, settings) -> Optional[Path]:
+    return find_unreal(settings.world_unreal_program) if is_unreal(world) else find_program(settings.world_program)
 
 
 def _godot_candidates() -> list[Path]:
@@ -122,6 +168,11 @@ class WorldProcess:
     def _start(self, program: Path, world: str, seed: int, port: int) -> None:
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         argv = [str(program)]
+        if is_unreal(world):
+            if is_unreal_editor(program):
+                argv.append(str(UPROJECT))
+            argv += [UNREAL_MAPS[world], "-game", f"-port={port}"]
+            return self._launch(argv, f"{WORLDS.get(world, world)} (the first start compiles shaders: minutes)")
         if is_godot(program):
             if not (PROJECT / "project.godot").is_file():
                 return self._set("Godot needs the world/godot project (run from source)")
@@ -135,6 +186,9 @@ class WorldProcess:
                 except (OSError, subprocess.SubprocessError) as e:
                     return self._set(f"Import failed: {e}")
         argv += ["--", f"--world={world}", f"--seed={seed}", f"--port={port}"]
+        self._launch(argv, f"{WORLDS.get(world, world)}, seed {seed}")
+
+    def _launch(self, argv: list[str], status: str) -> None:
         log.info("World: starting %s", " ".join(argv))
         try:
             proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -142,7 +196,7 @@ class WorldProcess:
             return self._set(f"Couldn't start: {e}")
         with self._lock:
             self._proc = proc
-        self._set(f"{WORLDS.get(world, world)}, seed {seed}")
+        self._set(status)
 
     def _set(self, status: str) -> None:
         self.status = status
