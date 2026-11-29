@@ -2,6 +2,7 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -55,8 +56,9 @@ void ATreeField::Rebuild()
 
 	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
 	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	TMap<UStaticMesh*, TArray<FTransform>> Placed;
-	TMap<UStaticMesh*, FName> SpeciesOf;
+	// one component per (mesh, species): species sharing a mesh may give it other materials
+	using FKey = TPair<UStaticMesh*, FName>;
+	TMap<FKey, TArray<FTransform>> Placed;
 	for (int32 i = 1; i < Lines.Num(); ++i)
 	{
 		TArray<FString> F;
@@ -103,16 +105,25 @@ void ATreeField::Rebuild()
 			const FVector C = B.GetCenter();
 			Loc -= Rot.RotateVector(FVector(C.X * SXY, C.Y * SXY, 0.0));
 		}
-		Placed.FindOrAdd(Mesh).Add(FTransform(Rot, Loc - GetActorLocation(), Scale));
-		SpeciesOf.Add(Mesh, Name);
+		Placed.FindOrAdd(FKey(Mesh, Name)).Add(FTransform(Rot, Loc - GetActorLocation(), Scale));
 	}
 
-	for (TPair<UStaticMesh*, TArray<FTransform>>& It : Placed)
+	for (TPair<FKey, TArray<FTransform>>& It : Placed)
 	{
-		const FString Label = FString::Printf(TEXT("Trees_%s_%s"), *SpeciesOf[It.Key].ToString(), *It.Key->GetName());
+		UStaticMesh* const Mesh = It.Key.Key;
+		const FName Name = It.Key.Value;
+		const FString Label = FString::Printf(TEXT("Trees_%s_%s"), *Name.ToString(), *Mesh->GetName());
 		UHierarchicalInstancedStaticMeshComponent* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *Label);
 		C->SetMobility(EComponentMobility::Static);
-		C->SetStaticMesh(It.Key);
+		C->SetStaticMesh(Mesh);
+		const TArray<TObjectPtr<UMaterialInterface>>& Mats = Species[Name].Materials;
+		for (int32 m = 0; m < Mats.Num(); ++m)
+		{
+			if (Mats[m])
+			{
+				C->SetMaterial(m, Mats[m]);
+			}
+		}
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(bCastShadows);
 		C->SetCullDistances(0, CullDistance);

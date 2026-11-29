@@ -7,6 +7,7 @@
 #include "WorldTools.generated.h"
 
 class UMaterialInterface;
+class UMaterial;
 class UStaticMesh;
 
 UCLASS()
@@ -27,10 +28,16 @@ public:
 	// Like MeshFromBuffers, for modelled meshes (castle, torches): NormalsFile float32 x, y, z
 	// per vertex, ColorsFile uint8 r, g, b, a per vertex (vertex colour, sRGB), GroupsFile
 	// int32 per triangle: the slot in Materials it uses. Any of the three may be empty (normals
-	// then recomputed, white, all slot 0). UVs are world-projected by UVTileCm as above.
+	// then recomputed, white, all slot 0). UVs are world-projected by UVTileCm, or read from
+	// UVsFile (float32 u, v per vertex) when given.
 	// bNanite turns Nanite on. Editor only.
 	UFUNCTION(BlueprintCallable, Category = "Sporterlay|Editor")
 	static UStaticMesh* MeshFromParts(const FString& VertsFile, const FString& TrisFile, const FString& AssetPath,
 		const TArray<UMaterialInterface*>& Materials, const FString& NormalsFile, const FString& ColorsFile,
-		const FString& GroupsFile, float UVTileCm = 200.0f, bool bNanite = true);
+		const FString& GroupsFile, float UVTileCm = 200.0f, bool bNanite = true, const FString& UVsFile = TEXT(""));
+
+	// The errors compiling Material for the running shader platform gives (empty: it compiled).
+	// The log only says "failed to compile"; this says why. Editor only.
+	UFUNCTION(BlueprintCallable, Category = "Sporterlay|Editor")
+	static TArray<FString> MaterialErrors(UMaterial* Material);
 };

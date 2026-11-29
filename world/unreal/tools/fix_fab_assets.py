@@ -31,7 +31,10 @@ def log(msg):
 
 
 ENGINE_COPIES = "/Game/Fab/_EngineMaterials"
-AUTHORED_PARENT = {"strawberry_fields_forever_tree_stump": "/InterchangeAssets/gltf/MaterialInstances/MI_Unlit_Opaque_DS"}   # /Game copies of engine materials the imports use
+AUTHORED_PARENT = {"strawberry_fields_forever_tree_stump": "/InterchangeAssets/gltf/MaterialInstances/MI_Unlit_Opaque_DS",
+                   # their copy was once left unsaved: re-made from the engine's
+                   "Deer": "/InterchangeAssets/Materials/FBXLegacyPhongSurfaceMaterial",
+                   "WildCat": "/InterchangeAssets/Materials/FBXLegacyPhongSurfaceMaterial"}   # /Game copies of engine materials the imports use
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
 COPIED = {}
@@ -52,6 +55,7 @@ def localize(mat):
         src = path
         dst = f"{ENGINE_COPIES}/{src.rsplit('/', 1)[1]}"
         copy = unreal.load_asset(dst) if eal.does_asset_exist(dst) else eal.duplicate_asset(src, dst)
+        eal.save_asset(dst, only_if_is_dirty=False)   # an unsaved copy left its users pointing at nothing
         COPIED[path] = copy
         log(f"  {src} -> {dst}")
         mat = copy

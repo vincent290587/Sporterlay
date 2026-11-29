@@ -9,6 +9,8 @@
 #include "GameFramework/Actor.h"
 #include "TreeField.generated.h"
 
+class UMaterialInterface;
+
 class UStaticMesh;
 class UHierarchicalInstancedStaticMeshComponent;
 
@@ -38,6 +40,11 @@ struct FTreeSpecies
 	// pivot sits off to one side)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
 	bool bCenterOnBounds = false;
+
+	// Materials put on the instances' slots in order (none: the mesh's own), e.g. autumn
+	// leaves, or a hidden material on the leaves for a bare tree
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tree")
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
 };
 
 UCLASS()

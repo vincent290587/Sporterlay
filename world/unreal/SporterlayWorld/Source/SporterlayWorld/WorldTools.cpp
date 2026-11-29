@@ -2,6 +2,9 @@
 
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "MaterialShared.h"
+#include "RHIGlobals.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "StaticMeshAttributes.h"
@@ -100,10 +103,10 @@ UStaticMesh* UWorldTools::MeshFromBuffers(const FString& VertsFile, const FStrin
 
 UStaticMesh* UWorldTools::MeshFromParts(const FString& VertsFile, const FString& TrisFile, const FString& AssetPath,
 	const TArray<UMaterialInterface*>& Materials, const FString& NormalsFile, const FString& ColorsFile,
-	const FString& GroupsFile, float UVTileCm, bool bNanite)
+	const FString& GroupsFile, float UVTileCm, bool bNanite, const FString& UVsFile)
 {
 #if WITH_EDITOR
-	TArray<uint8> VertBytes, TriBytes, NormBytes, ColBytes, GroupBytes;
+	TArray<uint8> VertBytes, TriBytes, NormBytes, ColBytes, GroupBytes, UVBytes;
 	if (!FFileHelper::LoadFileToArray(VertBytes, *VertsFile) || !FFileHelper::LoadFileToArray(TriBytes, *TrisFile))
 	{
 		UE_LOG(LogWorldTools, Error, TEXT("Can't read %s or %s"), *VertsFile, *TrisFile);
@@ -116,6 +119,8 @@ UStaticMesh* UWorldTools::MeshFromParts(const FString& VertsFile, const FString&
 	const bool bColors = !ColorsFile.IsEmpty() && FFileHelper::LoadFileToArray(ColBytes, *ColorsFile) && ColBytes.Num() >= NumVerts * 4;
 	const bool bGroups = !GroupsFile.IsEmpty() && FFileHelper::LoadFileToArray(GroupBytes, *GroupsFile)
 		&& GroupBytes.Num() >= NumTris * int32(sizeof(int32));
+	const bool bUVs = !UVsFile.IsEmpty() && FFileHelper::LoadFileToArray(UVBytes, *UVsFile) && UVBytes.Num() >= NumVerts * 2 * int32(sizeof(float));
+	const float* UVIn = bUVs ? reinterpret_cast<const float*>(UVBytes.GetData()) : nullptr;
 	const float* V = reinterpret_cast<const float*>(VertBytes.GetData());
 	const float* N = bNormals ? reinterpret_cast<const float*>(NormBytes.GetData()) : nullptr;
 	const uint8* C = bColors ? ColBytes.GetData() : nullptr;
@@ -152,7 +157,7 @@ UStaticMesh* UWorldTools::MeshFromParts(const FString& VertsFile, const FString&
 		{
 			Colors[Inst] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		}
-		UVs.Set(Inst, 0, FVector2f((P.X + P.Z) / UVTileCm, (P.Y + P.Z) / UVTileCm));
+		UVs.Set(Inst, 0, UVIn ? FVector2f(UVIn[2 * i], UVIn[2 * i + 1]) : FVector2f((P.X + P.Z) / UVTileCm, (P.Y + P.Z) / UVTileCm));
 		Instances.Add(Inst);
 	}
 	const int32 NumSlots = FMath::Max(1, Materials.Num());
@@ -207,4 +212,27 @@ UStaticMesh* UWorldTools::MeshFromParts(const FString& VertsFile, const FString&
 #else
 	return nullptr;
 #endif
+}
+
+TArray<FString> UWorldTools::MaterialErrors(UMaterial* Material)
+{
+	TArray<FString> Out;
+#if WITH_EDITOR
+	if (!Material)
+	{
+		Out.Add(TEXT("no material"));
+		return Out;
+	}
+	Material->ForceRecompileForRendering();
+	if (FMaterialResource* R = Material->GetMaterialResource(GMaxRHIShaderPlatform))
+	{
+		R->FinishCompilation();
+		Out = R->GetCompileErrors();
+	}
+	else
+	{
+		Out.Add(TEXT("no material resource for this platform"));
+	}
+#endif
+	return Out;
 }

@@ -838,12 +838,19 @@ def main():
     log("saved")
 
 
-try:
-    main()
-except Exception as e:   # make a failure visible in the log, then still quit
-    unreal.log_error(f"[riverlands] FAILED: {e!r}")
-    import traceback
-    unreal.log_error(traceback.format_exc())
-finally:
-    if os.environ.get("RIVERLANDS_KEEP_OPEN") != "1":
-        unreal.SystemLibrary.quit_editor()
+def run(entry, tag):
+    """Runs a build entry point; a failure is logged, then the editor quits all the same."""
+    try:
+        entry()
+    except Exception as e:   # make a failure visible in the log, then still quit
+        unreal.log_error(f"[{tag}] FAILED: {e!r}")
+        import traceback
+        unreal.log_error(traceback.format_exc())
+    finally:
+        if os.environ.get("RIVERLANDS_KEEP_OPEN") != "1":
+            unreal.SystemLibrary.quit_editor()
+
+
+# run as the editor's script; imported (trans_build.py uses its helpers), it only defines them
+if __name__ == "__main__":
+    run(main, "riverlands")
