@@ -155,6 +155,27 @@ def thunder(path, seed):
         w.writeframes(pcm.tobytes())
 
 
+def split_windows(out):
+    """The lit windows by colour (warm, blood, dark) into three meshes, so each gets a plain
+    glowing material: on the windows Unreal didn't keep the vertex colours. Run after
+    to_unreal_mesh("castle_glow"). Returns {kind: triangle count}."""
+    v = np.fromfile(out / "castle_glow_verts.f32", dtype="<f4").reshape(-1, 3)
+    n = np.fromfile(out / "castle_glow_normals.f32", dtype="<f4").reshape(-1, 3)
+    c = np.fromfile(out / "castle_glow_colors.u8", dtype=np.uint8).reshape(-1, 4).astype(int)
+    t = np.fromfile(out / "castle_glow_tris.i32", dtype="<i4").reshape(-1, 3)
+    first = c[t[:, 0]]
+    kind = np.where(first[:, :3].max(1) < 40, "dark", np.where(first[:, 1] < 60, "blood", "warm"))
+    counts = {}
+    for k in ("warm", "blood", "dark"):
+        tk = t[kind == k]
+        used, inv = np.unique(tk.ravel(), return_inverse=True)
+        v[used].astype("<f4").tofile(out / f"windows_{k}_verts.f32")
+        n[used].astype("<f4").tofile(out / f"windows_{k}_normals.f32")
+        inv.reshape(-1, 3).astype("<i4").tofile(out / f"windows_{k}_tris.i32")
+        counts[k] = len(tk)
+    return counts
+
+
 def flame_texture(path, w=64, h=128):
     """An RGBA flame: a tongue tapering to a point, white-yellow at the core, orange to red at
     the edge, alpha the shape. Row 0 is the flame's base (Unreal UV v = 0 is the top row, and
@@ -292,6 +313,7 @@ def main():
             f.write(f"{b['x'] * 100:.0f},{b['z'] * 100:.0f},{b['y'] * 100:.0f},{b['scale']:.3f},{b['radius'] * 100:.0f},"
                     f"{b['speed']:.4f},{b['height'] * 100:.0f},{b['phase']:.3f}\n")
     counts = {name: to_unreal_mesh(ex, out, name) for name in MESHES}
+    windows = split_windows(out)
     flame_texture(out / "T_Flame.png")
     (out / "sounds").mkdir(exist_ok=True)
     for k in range(3):
@@ -317,7 +339,7 @@ def main():
         "grass_clumps": {k: [f"grass_{k}_verts.f32", f"grass_{k}_tris.i32", f"grass_{k}_uvs.f32"] for k in rp.GRASS_KINDS},
         "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
         "trees": "trees.csv", "tree_count": int(len(trees)), "rocks": "rocks.csv", "fires": "fires.csv", "bats": "bats.csv",
-        "meshes": {k: {"verts": v, "tris": t} for k, (v, t) in counts.items()},
+        "meshes": {k: {"verts": v, "tris": t} for k, (v, t) in counts.items()}, "windows": windows,
         "mist_z_cm": meta["mist"] * 100, "water_z_cm": meta["water"] * 100,
         "castle_centre_cm": [c[0] * 100, c[2] * 100, c[1] * 100],
         "castle_fwd": [fw[0], fw[2], fw[1]], "castle_right": [rt[0], rt[2], rt[1]],

@@ -46,7 +46,7 @@ MP = unreal.MaterialProperty
 # --- light and air ------------------------------------------------------------
 MOON_LUX = 0.6
 MOON_COLOUR = (0.58, 0.66, 0.92)
-AFTERGLOW_LUX = 1.2               # a sun just under the horizon: lights the sky, not the ground
+AFTERGLOW_LUX = 0.35              # a sun just under the horizon: lights the sky, not the ground
 AFTERGLOW_COLOUR = (1.0, 0.45, 0.3)
 AFTERGLOW_PITCH = 4.0             # degrees under the horizon
 EXPOSURE_EV100 = -2.5             # fixed: the night stays dark, torches stand out
@@ -60,7 +60,11 @@ VOLUMETRIC = {"volumetric_fog_scattering_distribution": 0.3, "volumetric_fog_ext
 VOLUMETRIC_ALBEDO = (0.55, 0.6, 0.75)
 SKY_DOME_CM = 2.0e6               # star dome radius (20 km, past the far land)
 STAR_DENSITY = 900.0              # noise frequency on the unit sphere: more, smaller stars
-MOON_DISC_DEG = 1.6
+MOON_DISC_DEG = 3.0
+SKY_LIGHT = 6.0                    # x the captured sky: Godot's blue ambient (0.16, 0.18, 0.32 at 0.45)
+STAR_GLOW = 3.0
+STAR_CELLS = 300.0   # stars: cells per unit of direction; one in STAR_SHARE holds a star
+STAR_SHARE = 0.004
 
 # --- the forest -------------------------------------------------------------------
 TREES = "/Game/Riverlands/Trees"   # PVE models made by riverlands_trees.py
@@ -85,7 +89,7 @@ FIRE_POOL = 24
 FIRE_SHADOWED = 4
 FIRE_INTENSITY = (45.0, 90.0, 10.0)   # candela: torch, brazier, candle
 FIRE_RADIUS = (1700.0, 2400.0, 800.0)
-WINDOW_GLOW = 3.0
+WINDOW_GLOW = 9.0
 FLAME_GLOW = 1.6        # at the fixed night exposure, 40 burnt every flame white
 # the storm
 STORM_GAP_S = (15.0, 45.0)
@@ -118,9 +122,15 @@ def night(info):
                              # the atmosphere's own disc bloomed into a huge halo: the sky dome draws the moon
                              "atmosphere_sun_disk_color_scale": unreal.LinearColor(0, 0, 0, 1)})
             log(f"moon: yaw {yaw:.0f}, {MOON_LUX} lux")
+        elif isinstance(a, unreal.SkyLight):
+            # it captures the sky dome (an "is sky" material) as it renders: the ambient is its blue
+            rb.set_props(a.light_component, {"intensity": SKY_LIGHT, "real_time_capture": True,
+                                             "mobility": unreal.ComponentMobility.MOVABLE})
         elif isinstance(a, unreal.SkyAtmosphere):
-            rb.set_props(a.get_component_by_class(unreal.SkyAtmosphereComponent), {"aerial_pespective_view_distance_scale": 2.0})
-    # the afterglow: a second atmosphere light just under the horizon, 115 degrees round from the moon
+            # the physical atmosphere lit by a low moon came out a dusky purple-brown: the dome
+            # draws Godot's navy night sky instead
+            actors.destroy_actor(a)
+    return   # (the afterglow is painted on the sky dome now; there's no atmosphere for a light to colour)
     gy = math.radians(yaw + 115.0)
     p = math.radians(AFTERGLOW_PITCH)
     glow = actors.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 50000))
@@ -189,90 +199,145 @@ def sky_parameters():
     return mpc
 
 
+# Godot's night sky colours (TransWorld), times SKY_EXPOSED: the fixed night exposure multiplies
+# emissive ~4.7x, and Godot's dark navy came out bright violet
+SKY_EXPOSED = 0.22
+SKY_TOP = tuple(c * SKY_EXPOSED for c in (0.012, 0.016, 0.045))
+SKY_HORIZON = tuple(c * SKY_EXPOSED for c in (0.07, 0.07, 0.13))
+SKY_GROUND = tuple(c * SKY_EXPOSED for c in (0.03, 0.03, 0.05))
+AFTERGLOW_SKY = tuple(c * SKY_EXPOSED * 0.5 for c in (0.22, 0.06, 0.07))   # the last red off to one side, low down
+
+
+def vec3(m, c, x, y):
+    return node(m, unreal.MaterialExpressionConstant3Vector, x, y, constant=unreal.LinearColor(c[0], c[1], c[2], 1))
+
+
+def mul(m, a, b, x, y, a_out="", b_out=""):
+    n = node(m, unreal.MaterialExpressionMultiply, x, y)
+    wire(m, a, n, "A", a_out)
+    wire(m, b, n, "B", b_out)
+    return n
+
+
+def add(m, a, b, x, y):
+    n = node(m, unreal.MaterialExpressionAdd, x, y)
+    wire(m, a, n, "A")
+    wire(m, b, n, "B")
+    return n
+
+
 def sky_material(info):
-    """Stars (sparse noise peaks, faded towards the horizon) and the moon's disc with a halo,
-    additive on a dome round the world: the atmosphere still draws the sky's colour."""
+    """Godot's night sky on an opaque sky dome (the sky light captures it, so the ambient is
+    its blue): a navy gradient, the afterglow, stars, the moon with darker seas and a halo,
+    and the storm's flash. Directions come from the camera vector (a float: world positions
+    20 km out are large-world values, and the stars aliased into a sparkling streak)."""
     m = fresh(f"{MATS}/M_NightSky", unreal.Material, unreal.MaterialFactoryNew())
     m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
     m.set_editor_property("two_sided", True)
-    rb.set_props(m, {"apply_fogging": False})
-    wp = node(m, unreal.MaterialExpressionWorldPosition, -1600, 0)
-    cam = node(m, unreal.MaterialExpressionCameraPositionWS, -1600, 150)
-    d = node(m, unreal.MaterialExpressionSubtract, -1450, 50)
-    wire(m, wp, d, "A")
-    wire(m, cam, d, "B")
-    dirn = node(m, unreal.MaterialExpressionNormalize, -1300, 50)
-    wire(m, d, dirn)
-    # stars
-    noise = node(m, unreal.MaterialExpressionNoise, -1100, -100, scale=STAR_DENSITY, levels=1, output_min=0.0, output_max=1.0)
-    wire(m, dirn, noise, "Position")
-    peak = node(m, unreal.MaterialExpressionPower, -950, -100, const_exponent=48.0)
-    wire(m, noise, peak, "Base")
-    up = node(m, unreal.MaterialExpressionComponentMask, -1100, 100, b=True)
+    rb.set_props(m, {"is_sky": True})
+    cv = node(m, unreal.MaterialExpressionCameraVectorWS, -1800, 0)
+    dirn = node(m, unreal.MaterialExpressionMultiply, -1650, 0, const_b=-1.0)   # camera -> pixel
+    wire(m, cv, dirn, "A")
+    up = node(m, unreal.MaterialExpressionComponentMask, -1500, -300, b=True)
     wire(m, dirn, up)
-    horizon = node(m, unreal.MaterialExpressionSmoothStep, -950, 100)
-    wire(m, up, horizon, "Value")
-    wire(m, scalar(m, 0.02, -1100, 200), horizon, "Min")
-    wire(m, scalar(m, 0.25, -1100, 260), horizon, "Max")
-    stars = node(m, unreal.MaterialExpressionMultiply, -800, 0)
-    wire(m, peak, stars, "A")
-    wire(m, horizon, stars, "B")
-    star_k = node(m, unreal.MaterialExpressionMultiply, -650, 0, const_b=6.0)
-    wire(m, stars, star_k, "A")
-    # moon: a disc and a soft halo round it
+    # gradient: ground below the horizon, horizon colour to the top colour going up
+    t_up = node(m, unreal.MaterialExpressionSmoothStep, -1350, -300)
+    wire(m, up, t_up, "Value")
+    wire(m, scalar(m, 0.0, -1500, -200), t_up, "Min")
+    wire(m, scalar(m, 0.45, -1500, -150), t_up, "Max")
+    above = node(m, unreal.MaterialExpressionLinearInterpolate, -1150, -350)
+    wire(m, vec3(m, SKY_HORIZON, -1350, -450), above, "A")
+    wire(m, vec3(m, SKY_TOP, -1350, -400), above, "B")
+    wire(m, t_up, above, "Alpha")
+    t_dn = node(m, unreal.MaterialExpressionSmoothStep, -1350, -100)
+    wire(m, up, t_dn, "Value")
+    wire(m, scalar(m, -0.12, -1500, -50), t_dn, "Min")
+    wire(m, scalar(m, 0.0, -1500, 0), t_dn, "Max")
+    sky = node(m, unreal.MaterialExpressionLinearInterpolate, -950, -250)
+    wire(m, vec3(m, SKY_GROUND, -1150, -200), sky, "A")
+    wire(m, above, sky, "B")
+    wire(m, t_dn, sky, "Alpha")
+    # afterglow: towards glow_dir (115 degrees round from the moon), low on the horizon
     md = info["moon_dir_unreal"]
-    mv = node(m, unreal.MaterialExpressionConstant3Vector, -1100, 400, constant=unreal.LinearColor(md[0], md[1], md[2], 1))
-    dot = node(m, unreal.MaterialExpressionDotProduct, -950, 400)
-    wire(m, dirn, dot, "A")
-    wire(m, mv, dot, "B")
-    disc = node(m, unreal.MaterialExpressionSmoothStep, -800, 400)
-    wire(m, dot, disc, "Value")
-    wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.5)), -950, 500), disc, "Min")
-    wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.45)), -950, 560), disc, "Max")
-    disc_k = node(m, unreal.MaterialExpressionMultiply, -650, 400, const_b=40.0)
-    wire(m, disc, disc_k, "A")
-    halo = node(m, unreal.MaterialExpressionPower, -800, 600, const_exponent=3000.0)
-    sat = node(m, unreal.MaterialExpressionSaturate, -950, 600)
-    wire(m, dot, sat)
-    wire(m, sat, halo, "Base")
-    halo_k = node(m, unreal.MaterialExpressionMultiply, -650, 600, const_b=0.25)
-    wire(m, halo, halo_k, "A")
-    moon = node(m, unreal.MaterialExpressionAdd, -500, 500)
-    wire(m, disc_k, moon, "A")
-    wire(m, halo_k, moon, "B")
-    moon_c = node(m, unreal.MaterialExpressionMultiply, -350, 500)
-    wire(m, moon, moon_c, "A")
-    wire(m, node(m, unreal.MaterialExpressionConstant3Vector, -500, 650, constant=unreal.LinearColor(0.85, 0.9, 1.0, 1)), moon_c, "B")
-    total = node(m, unreal.MaterialExpressionAdd, -200, 200)
-    wire(m, star_k, total, "A")
-    wire(m, moon_c, total, "B")
-    # lightning: the whole sky lights up a little, much more towards the strike, low down
+    gy = math.atan2(md[1], md[0]) + math.radians(115.0)
+    gdot = node(m, unreal.MaterialExpressionDotProduct, -1350, 150)
+    wire(m, dirn, gdot, "A")
+    wire(m, vec3(m, (math.cos(gy), math.sin(gy), 0.0), -1500, 150), gdot, "B")
+    gs = node(m, unreal.MaterialExpressionSaturate, -1200, 150)
+    wire(m, gdot, gs)
+    gp = node(m, unreal.MaterialExpressionPower, -1050, 150, const_exponent=3.0)
+    wire(m, gs, gp, "Base")
+    low = node(m, unreal.MaterialExpressionOneMinus, -1050, 250)
+    wire(m, t_up, low)
+    glow = mul(m, mul(m, gp, low, -900, 200), vec3(m, AFTERGLOW_SKY, -900, 300), -750, 200)
+    sky = add(m, sky, glow, -600, -100)
+    # stars: the direction cut into cells, a hash per cell, a dot in the middle of the few that
+    # hold one, gone towards the horizon (the engine's noise drew a sparkling streak along one line)
+    p = node(m, unreal.MaterialExpressionMultiply, -1500, 450, const_b=STAR_CELLS)
+    wire(m, dirn, p, "A")
+    cell = node(m, unreal.MaterialExpressionFloor, -1350, 450)
+    wire(m, p, cell)
+    h1 = node(m, unreal.MaterialExpressionDotProduct, -1200, 450)
+    wire(m, cell, h1, "A")
+    wire(m, vec3(m, (12.9898, 78.233, 45.164), -1350, 520), h1, "B")
+    h2 = node(m, unreal.MaterialExpressionSine, -1050, 450, period=6.283)
+    wire(m, h1, h2)
+    h3 = node(m, unreal.MaterialExpressionMultiply, -900, 450, const_b=43758.5453)
+    wire(m, h2, h3, "A")
+    rnd = node(m, unreal.MaterialExpressionFrac, -750, 450)
+    wire(m, h3, rnd)
+    has = node(m, unreal.MaterialExpressionSubtract, -600, 450, const_b=1.0 - STAR_SHARE)
+    wire(m, rnd, has, "A")
+    has2 = node(m, unreal.MaterialExpressionMultiply, -450, 450, const_b=1.0 / STAR_SHARE)
+    wire(m, has, has2, "A")
+    has3 = node(m, unreal.MaterialExpressionSaturate, -300, 450)
+    wire(m, has2, has3)   # 0..1: brighter the rarer
+    fr = node(m, unreal.MaterialExpressionFrac, -1350, 600)
+    wire(m, p, fr)
+    off = node(m, unreal.MaterialExpressionSubtract, -1200, 600, const_b=0.5)
+    wire(m, fr, off, "A")
+    dist = node(m, unreal.MaterialExpressionLength, -1050, 600)
+    wire(m, off, dist)
+    dot_ = node(m, unreal.MaterialExpressionSmoothStep, -900, 600)
+    wire(m, dist, dot_, "Value")
+    wire(m, scalar(m, 0.3, -1050, 680), dot_, "Min")
+    wire(m, scalar(m, 0.05, -1050, 720), dot_, "Max")
+    star = mul(m, has3, dot_, -150, 500)
+    stars = mul(m, mul(m, star, t_up, -50, 450), scalar(m, STAR_GLOW, -200, 600), 50, 450)
+    sky = add(m, sky, stars, -450, 0)
+    # the moon: a disc with seas and a soft halo
+    mdot = node(m, unreal.MaterialExpressionDotProduct, -1350, 700)
+    wire(m, dirn, mdot, "A")
+    wire(m, vec3(m, md, -1500, 700), mdot, "B")
+    disc = node(m, unreal.MaterialExpressionSmoothStep, -1200, 700)
+    wire(m, mdot, disc, "Value")
+    wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.5)), -1350, 800), disc, "Min")
+    wire(m, scalar(m, math.cos(math.radians(MOON_DISC_DEG * 0.45)), -1350, 850), disc, "Max")
+    seas = node(m, unreal.MaterialExpressionNoise, -1350, 950, scale=70.0, levels=3, output_min=0.5, output_max=1.0)
+    wire(m, dirn, seas, "Position")
+    moon = mul(m, mul(m, disc, seas, -1050, 750), scalar(m, 0.8, -1200, 1000), -900, 750)   # brighter blooms the seas away
+    ms = node(m, unreal.MaterialExpressionSaturate, -1200, 1100)
+    wire(m, mdot, ms)
+    halo = node(m, unreal.MaterialExpressionPower, -1050, 1100, const_exponent=1500.0)
+    wire(m, ms, halo, "Base")
+    moon = add(m, moon, mul(m, halo, scalar(m, 0.12, -1050, 1200), -900, 1100), -750, 900)
+    sky = add(m, sky, mul(m, moon, vec3(m, (0.85, 0.9, 1.0), -750, 1000), -600, 900), -300, 300)
+    # lightning: the sky lights up a little, much more towards the strike
     mpc = sky_parameters()
-    fl = node(m, unreal.MaterialExpressionCollectionParameter, -1100, 900, collection=mpc, parameter_name="Flash")
-    fd = node(m, unreal.MaterialExpressionCollectionParameter, -1100, 1000, collection=mpc, parameter_name="FlashDir")
-    fdot = node(m, unreal.MaterialExpressionDotProduct, -950, 1000)
+    fl = node(m, unreal.MaterialExpressionCollectionParameter, -1350, 1350, collection=mpc, parameter_name="Flash")
+    fd = node(m, unreal.MaterialExpressionCollectionParameter, -1500, 1450, collection=mpc, parameter_name="FlashDir")
+    fdot = node(m, unreal.MaterialExpressionDotProduct, -1350, 1450)
     wire(m, dirn, fdot, "A")
     wire(m, fd, fdot, "B")
-    fs = node(m, unreal.MaterialExpressionSaturate, -800, 1000)
+    fs = node(m, unreal.MaterialExpressionSaturate, -1200, 1450)
     wire(m, fdot, fs)
-    fp = node(m, unreal.MaterialExpressionPower, -650, 1000, const_exponent=6.0)
+    fp = node(m, unreal.MaterialExpressionPower, -1050, 1450, const_exponent=6.0)
     wire(m, fs, fp, "Base")
-    fpk = node(m, unreal.MaterialExpressionMultiply, -500, 1000, const_b=1.2)
-    wire(m, fp, fpk, "A")
-    fa = node(m, unreal.MaterialExpressionAdd, -350, 1000, const_b=0.08)
-    wire(m, fpk, fa, "A")
-    fm = node(m, unreal.MaterialExpressionMultiply, -200, 950)
-    wire(m, fa, fm, "A")
-    wire(m, fl, fm, "B")
-    fc = node(m, unreal.MaterialExpressionMultiply, -50, 950)
-    wire(m, fm, fc, "A")
-    wire(m, node(m, unreal.MaterialExpressionConstant3Vector, -200, 1100, constant=unreal.LinearColor(0.35, 0.38, 0.5, 1)), fc, "B")
-    total2 = node(m, unreal.MaterialExpressionAdd, 100, 400)
-    wire(m, total, total2, "A")
-    wire(m, fc, total2, "B")
-    total = total2
-    mel.connect_material_property(total, "", MP.MP_EMISSIVE_COLOR)
+    fa = node(m, unreal.MaterialExpressionAdd, -900, 1450, const_b=0.08)
+    wire(m, mul(m, fp, scalar(m, 1.2, -1050, 1550), -950, 1500), fa, "A")
+    flash = mul(m, mul(m, fa, fl, -750, 1400), vec3(m, (0.35, 0.38, 0.5), -750, 1500), -600, 1400)
+    sky = add(m, sky, flash, -150, 600)
+    mel.connect_material_property(sky, "", MP.MP_EMISSIVE_COLOR)
     mel.recompile_material(m)
     return m
 
@@ -292,9 +357,29 @@ def sky_dome(info):
 
 # --- meshes from Godot ------------------------------------------------------------
 
+WORLD_ALIGNED = "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+WORLD_ALIGNED_NORMAL = "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedNormal"
+STONE_TILE_CM = 300.0
+
+
+def world_aligned(m, func, tex, x, y, out):
+    """A texture projected from the three world axes and blended (no UVs, no stretching on
+    walls, which the castle's projected UVs smeared into streaks)."""
+    to = node(m, unreal.MaterialExpressionTextureObject, x - 300, y, texture=tex)
+    if func == WORLD_ALIGNED_NORMAL:
+        to.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    size = node(m, unreal.MaterialExpressionConstant3Vector, x - 300, y + 120,
+                constant=unreal.LinearColor(STONE_TILE_CM, STONE_TILE_CM, STONE_TILE_CM, 1))
+    f = node(m, unreal.MaterialExpressionMaterialFunctionCall, x, y)
+    f.set_material_function(load(func))
+    wire(m, to, f, "TextureObject")
+    wire(m, size, f, "TextureSize")
+    return f, out
+
+
 def vcol_material(path, roughness, texture=None, specular=0.3):
-    """Vertex colour (the Godot palette), optionally times a Megascans albedo (projected UVs),
-    with its normal map."""
+    """Vertex colour (the Godot palette), optionally times a Megascans albedo projected from
+    the world axes, with its normal map."""
     m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
     vc = node(m, unreal.MaterialExpressionVertexColor, -900, 0)
     colour = vc
@@ -302,17 +387,17 @@ def vcol_material(path, roughness, texture=None, specular=0.3):
     if texture:
         b, n = load(f"{rb.MS}/{texture}_B"), load(f"{rb.MS}/{texture}_N")
         if b and n:
-            uv = node(m, unreal.MaterialExpressionTextureCoordinate, -1300, 300)
-            tb = rb.tex_sample(m, b, "colour", uv, -1100, 200)
-            tn = rb.tex_sample(m, n, "normal", uv, -1100, 450)
-            # the scan's own brightness around the vertex colour: x2 keeps the palette's level
+            tb, tb_out = world_aligned(m, WORLD_ALIGNED, b, -1100, 200, "XYZ Texture")
+            tn, tn_out = world_aligned(m, WORLD_ALIGNED_NORMAL, n, -1100, 500, "XYZ Texture")
+            # the scan's own brightness around the vertex colour: x2.2 keeps the palette's level
             mul = node(m, unreal.MaterialExpressionMultiply, -700, 100)
             wire(m, vc, mul, "A", "RGB")
-            wire(m, tb, mul, "B", "RGB")
-            k = node(m, unreal.MaterialExpressionMultiply, -550, 100, const_b=2.2)
+            wire(m, tb, mul, "B", tb_out)
+            k = node(m, unreal.MaterialExpressionMultiply, -550, 100, const_b=3.0)
             wire(m, mul, k, "A")
             colour, out = k, ""
-            mel.connect_material_property(tn, "RGB", MP.MP_NORMAL)
+            mel.connect_material_property(tn, tn_out, MP.MP_NORMAL)
+            m.set_editor_property("tangent_space_normal", False)   # WorldAlignedNormal gives world-space normals
     mel.connect_material_property(colour, out, MP.MP_BASE_COLOR)
     mel.connect_material_property(scalar(m, roughness, -400, 300), "", MP.MP_ROUGHNESS)
     mel.connect_material_property(scalar(m, specular, -400, 400), "", MP.MP_SPECULAR)
@@ -364,14 +449,18 @@ def flicker(m, x, y, speed=9.0, depth=0.18):
     return out
 
 
-def window_material(path):
-    """Lit windows: their vertex colour (warm, blood red or dark) glowing, flickering."""
+WINDOW_COLOURS = {"warm": (1.0, 0.45, 0.12), "blood": (0.9, 0.03, 0.02), "dark": (0.0, 0.0, 0.0)}
+
+
+def window_material(path, colour):
+    """Lit windows of one colour (warm, blood red, or dark: plain black) glowing, flickering."""
     m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
     m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    vc = node(m, unreal.MaterialExpressionVertexColor, -600, 0)
+    m.set_editor_property("two_sided", True)
+    vc = node(m, unreal.MaterialExpressionConstant3Vector, -600, 0, constant=unreal.LinearColor(*colour, 1))
     f = flicker(m, -900, 300, 6.0, 0.35)
     a = node(m, unreal.MaterialExpressionMultiply, -300, 0)
-    wire(m, vc, a, "A", "RGB")
+    wire(m, vc, a, "A")
     wire(m, f, a, "B")
     k = node(m, unreal.MaterialExpressionMultiply, -150, 0, const_b=WINDOW_GLOW)
     wire(m, a, k, "A")
@@ -433,9 +522,9 @@ def flame_material(path, info):
     vk = node(m, unreal.MaterialExpressionMultiply, -800, 500, const_b=0.07)
     wire(m, v, vk, "A")
     wire(m, vk, amp, "B")
-    shift = node(m, unreal.MaterialExpressionAppendVector, -500, 400)
+    shift = node(m, unreal.MaterialExpressionMultiply, -500, 400)   # (amp, 0): sideways only
     wire(m, amp, shift, "A")
-    wire(m, scalar(m, 0.0, -650, 550), shift, "B")
+    wire(m, node(m, unreal.MaterialExpressionConstant2Vector, -650, 550, r=1.0, g=0.0), shift, "B")
     uv2 = node(m, unreal.MaterialExpressionAdd, -350, 100)
     wire(m, uv, uv2, "A")
     wire(m, shift, uv2, "B")
@@ -452,10 +541,10 @@ def flame_material(path, info):
     return m
 
 
-def place_mesh(name, materials, label, nanite=True, uvs=False, shadows=True):
+def place_mesh(name, materials, label, nanite=True, uvs=False, shadows=True, colours=True):
     p = lambda s: os.path.join(DATA, f"{name}_{s}")
     mesh = unreal.WorldTools.mesh_from_parts(p("verts.f32"), p("tris.i32"), f"{ASSETS}/SM_{label}", materials,
-                                             p("normals.f32"), p("colors.u8"), "", 200.0, nanite,
+                                             p("normals.f32"), p("colors.u8") if colours else "", "", 200.0, nanite,
                                              p("uvs.f32") if uvs else "")
     eal.save_loaded_asset(mesh)
     a = actors.spawn_actor_from_object(mesh, unreal.Vector(0, 0, 0))
@@ -469,7 +558,10 @@ def castle_and_fire(info):
     roof = vcol_material(f"{MATS}/M_CastleRoof", 0.5, None, 0.5)
     place_mesh("castle_stone", [stone], "CastleStone")
     place_mesh("castle_roof", [roof], "CastleRoof")
-    place_mesh("castle_glow", [window_material(f"{MATS}/M_Windows")], "CastleWindows", nanite=False, shadows=False)
+    for k, col in WINDOW_COLOURS.items():
+        if info.get("windows", {}).get(k):
+            place_mesh(f"windows_{k}", [window_material(f"{MATS}/M_Windows_{k}", col)], f"Windows_{k}",
+                       nanite=True, shadows=False, colours=False)
     place_mesh("fixtures", [vcol_material(f"{MATS}/M_Fixtures", 0.75)], "Fixtures")
     place_mesh("flames", [flame_material(f"{MATS}/M_Flame", info)], "Flames", nanite=False, uvs=True, shadows=False)
     f = actors.spawn_actor_from_class(unreal.FireField, unreal.Vector(0, 0, 0))
