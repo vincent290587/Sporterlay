@@ -16,7 +16,7 @@ import time
 import zipfile
 
 PROJECT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SporterlayWorld"))
-FOLDERS = ("Content/Fab", "Content/Riverlands", "Content/Transylvania")
+FOLDERS = ("Content/Fab", "Content/F_FreeFlameFx_Pack", "Content/Riverlands", "Content/Transylvania")
 SKIP = (".DS_Store", "Thumbs.db")
 
 

@@ -9,6 +9,7 @@
 class UMaterialInterface;
 class UMaterial;
 class UStaticMesh;
+class USkeletalMesh;
 
 UCLASS()
 class SPORTERLAYWORLD_API UWorldTools : public UBlueprintFunctionLibrary
@@ -40,4 +41,11 @@ public:
 	// The log only says "failed to compile"; this says why. Editor only.
 	UFUNCTION(BlueprintCallable, Category = "Sporterlay|Editor")
 	static TArray<FString> MaterialErrors(UMaterial* Material);
+
+	// The skeletal mesh's LOD 0 in its bind pose as the raw buffers MeshFromParts reads, one
+	// vertex per triangle corner: Prefix_verts.f32, _normals.f32, _uvs.f32 (float32), _tris.i32,
+	// _groups.i32 (per triangle: the mesh's material index). For turning a rigged model into an
+	// instanced static one (the bats). Returns the triangle count, 0 on failure. Editor only.
+	UFUNCTION(BlueprintCallable, Category = "Sporterlay|Editor")
+	static int32 SkeletalMeshToBuffers(USkeletalMesh* Mesh, const FString& Prefix);
 };

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Rebuilds the Unreal Transylvania level headless: prep (Godot export, resampling, thunder and
-# flame assets), then the editor build script. Usage: tools/trans_build.sh [seed]
+# Rebuilds the Unreal Transylvania level headless: prep (Godot export, resampling, thunder),
+# then the editor build script. Usage: tools/trans_build.sh [seed]
 # (UE_ROOT defaults to ~/UnrealEngine). Needs the tree models (riverlands_trees.sh) and the
-# Megascans in Content/Fab, like Riverlands.
+# Megascans and other Fab models in Content/Fab (fix_fab_assets.py run once), the flame pack.
 set -e
 SEED=${1:-7}
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -14,12 +14,15 @@ in /Game/Transylvania/Transylvania:
   volumetric haze everywhere (the torches get halos);
 - the 1 m core landscape and the far Carpathians with Riverlands' Megascans ground and grass
   (riverlands_build), the road ribbon and the RideRoute;
-- the castle (stone, roof, lit windows that flicker), torches, braziers, wall brackets and
-  wayside crosses, all as exported from Godot, and flames on every one;
+- the castle (Megascans castle wall, moss at its foot; roof; lit windows that flicker), the
+  wayside crosses as exported from Godot; Fab models where Godot had torches, braziers and wall
+  brackets (props.csv), jack-o'-lanterns; a filmed-fire flipbook on a camera-facing card on
+  every fire;
 - AFireField: a pool of flickering point lights on the fires nearest the camera;
 - the forest: spruce, late-autumn beech (PVE models with rust leaves), bare dead and twisted
   trees (the leaves hidden), mossy boulders; black pools in the deepest hollows;
-- ABatSwarm: bats circling the great tower and the keep, and low over the road all round.
+- ABatSwarm: the Fab bat (its rig's bind pose as a static mesh, the wings beaten by the
+  material) circling the great tower and the keep, and low over the road all round.
 """
 
 import json
@@ -90,7 +93,34 @@ FIRE_SHADOWED = 4
 FIRE_INTENSITY = (45.0, 90.0, 10.0)   # candela: torch, brazier, candle
 FIRE_RADIUS = (1700.0, 2400.0, 800.0)
 WINDOW_GLOW = 9.0
-FLAME_GLOW = 1.6        # at the fixed night exposure, 40 burnt every flame white
+FLAME_GLOW = 2.5        # the flipbooks' colour at the fixed night exposure
+FLAME_FPS = 30.0
+FLAME_SMOKE_CUT = 4.0      # x (red - blue): grey smoke 0, orange fire 1
+FLAMES = [("/Game/F_FreeFlameFx_Pack/Textures/T_Flame_8", 8), ("/Game/F_FreeFlameFx_Pack/Textures/T_Flame_4", 8)]
+FLAME_MAX_TEXTURE = 4096   # the 8K flipbooks at 512 px a frame: plenty for a torch, a quarter of the memory
+FAB = "/Game/Fab"
+PROP_MODELS = {   # props.csv species -> model
+    "lib": f"{FAB}/Megascans/3D/Historic_Medieval_Library_Torch_Metal_Rusty_02_xiwobdo/Medium/SM_xiwobdo_tier_2/StaticMeshes/SM_xiwobdo_tier_2",
+    "lamp": f"{FAB}/Medieval_Lamp_Post_💡/medieval_lamp_post/StaticMeshes/medieval_lamp_post",
+    "TripoPumpkin": f"{FAB}/Jack_O__Lanterns/TripoPumpkin",
+    "KitPumpkin1": f"{FAB}/Jack_O__Lanterns/KitPumpkin1",
+    "EvilPumpkin1": f"{FAB}/Jack_O__Lanterns/EvilPumpkin1",
+    "LoonyPumpkin1": f"{FAB}/Jack_O__Lanterns/LoonyPumpkin1",
+}
+# jack-o'-lanterns: model -> texture prefix (the imports' material leaves the carved face unlit)
+PUMPKIN_TEXTURES = {"TripoPumpkin": "TripoPumpkin_Tripo", "KitPumpkin1": "KitPumpkin_KitPumpkin",
+                    "EvilPumpkin1": "EvilPumpkin_EvilPumpkin", "LoonyPumpkin1": "LoonyPumpkin_LoonyPumpkin"}
+PUMPKIN_GLOW = 6.0
+CASTLE_WALL = "Surfaces/Castle_Wall_tbhoajkr/Medium/tbhoajkr_tier_2/Textures/T_tbhoajkr_2K"
+CASTLE_MOSS = "Surfaces/Castle_Wall_tc2kbiqt/Medium/tc2kbiqt_tier_2/Textures/T_tc2kbiqt_2K"
+MOSS_HEIGHT_CM = 300.0     # the mossy stone fades out this far over the courtyard level
+MOSS_TINT = (0.55, 0.55, 0.45)
+CASTLE_LEVEL = 4.0        # the scan's brightness around the vertex colours: keeps the palette's level
+BAT_MODEL = f"{FAB}/Bat/bat/SkeletalMeshes/bat"
+BAT_TEXTURE = f"{FAB}/Bat/bat/Textures/bat_texture_0"
+BAT_SPAN_CM = 150.0        # Godot's bat, before the CSV scale
+BAT_SHADE = 0.18           # the scan's tan fur down to a near-black brown
+BAT_BODY_SLOT = 1          # 0 is the eyes, floating over the head in the bind pose: dropped
 # the storm
 STORM_GAP_S = (15.0, 45.0)
 FLASH_LUX = 2.2
@@ -238,7 +268,7 @@ def sky_material(info):
     cv = node(m, unreal.MaterialExpressionCameraVectorWS, -1800, 0)
     dirn = node(m, unreal.MaterialExpressionMultiply, -1650, 0, const_b=-1.0)   # camera -> pixel
     wire(m, cv, dirn, "A")
-    up = node(m, unreal.MaterialExpressionComponentMask, -1500, -300, b=True)
+    up = node(m, unreal.MaterialExpressionComponentMask, -1500, -300, r=False, g=False, b=True, a=False)
     wire(m, dirn, up)
     # gradient: ground below the horizon, horizon colour to the top colour going up
     t_up = node(m, unreal.MaterialExpressionSmoothStep, -1350, -300)
@@ -405,6 +435,52 @@ def vcol_material(path, roughness, texture=None, specular=0.3):
     return m
 
 
+def castle_stone_material(path, base_z):
+    """The castle's vertex colours (Godot's stone palette) on the Megascans castle wall, the mossy
+    wall blended in towards the courtyard level and below it (the crag-side foundations)."""
+    m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
+    vc = node(m, unreal.MaterialExpressionVertexColor, -1300, 0)
+    tex = {k: load(f"{rb.MS}/{CASTLE_WALL}_{k}") for k in ("B", "N")}
+    moss = {k: load(f"{rb.MS}/{CASTLE_MOSS}_{k}") for k in ("B", "N")}
+    wb, wb_o = world_aligned(m, WORLD_ALIGNED, tex["B"], -1500, 200, "XYZ Texture")
+    wn, wn_o = world_aligned(m, WORLD_ALIGNED_NORMAL, tex["N"], -1500, 500, "XYZ Texture")
+    mb, mb_o = world_aligned(m, WORLD_ALIGNED, moss["B"], -1500, 800, "XYZ Texture")
+    mn, mn_o = world_aligned(m, WORLD_ALIGNED_NORMAL, moss["N"], -1500, 1100, "XYZ Texture")
+    tint = node(m, unreal.MaterialExpressionMultiply, -1150, 800)
+    wire(m, mb, tint, "A", mb_o)
+    wire(m, node(m, unreal.MaterialExpressionConstant3Vector, -1300, 900, constant=unreal.LinearColor(*MOSS_TINT, 1)), tint, "B")
+    # moss: 1 at and below the courtyard level, 0 MOSS_HEIGHT_CM over it
+    lp = local_position(m, -1500, 1400)
+    z = node(m, unreal.MaterialExpressionComponentMask, -1300, 1400, r=False, g=False, b=True, a=False)
+    wire(m, lp, z)
+    dz = node(m, unreal.MaterialExpressionSubtract, -1150, 1400, const_b=base_z + MOSS_HEIGHT_CM)
+    wire(m, z, dz, "A")
+    k = node(m, unreal.MaterialExpressionMultiply, -1000, 1400, const_b=-1.0 / MOSS_HEIGHT_CM)
+    wire(m, dz, k, "A")
+    mask = node(m, unreal.MaterialExpressionSaturate, -850, 1400)
+    wire(m, k, mask)
+    albedo = node(m, unreal.MaterialExpressionLinearInterpolate, -850, 300)
+    wire(m, wb, albedo, "A", wb_o)
+    wire(m, tint, albedo, "B")
+    wire(m, mask, albedo, "Alpha")
+    normal = node(m, unreal.MaterialExpressionLinearInterpolate, -850, 600)
+    wire(m, wn, normal, "A", wn_o)
+    wire(m, mn, normal, "B", mn_o)
+    wire(m, mask, normal, "Alpha")
+    mul = node(m, unreal.MaterialExpressionMultiply, -650, 100)
+    wire(m, vc, mul, "A", "RGB")
+    wire(m, albedo, mul, "B")
+    lvl = node(m, unreal.MaterialExpressionMultiply, -500, 100, const_b=CASTLE_LEVEL)
+    wire(m, mul, lvl, "A")
+    mel.connect_material_property(lvl, "", MP.MP_BASE_COLOR)
+    mel.connect_material_property(normal, "", MP.MP_NORMAL)
+    m.set_editor_property("tangent_space_normal", False)
+    mel.connect_material_property(scalar(m, 0.85, -400, 300), "", MP.MP_ROUGHNESS)
+    mel.connect_material_property(scalar(m, 0.3, -400, 400), "", MP.MP_SPECULAR)
+    mel.recompile_material(m)
+    return m
+
+
 def local_position(m, x, y):
     """The pixel's position relative to the object (a float vector): WorldPosition alone is
     large-world (double) and a dot product with it fails to compile, PreSkinnedPosition only
@@ -469,76 +545,167 @@ def window_material(path, colour):
     return m
 
 
-def import_texture(rel, dest, name):
-    t = unreal.AssetImportTask()
-    t.set_editor_property("filename", os.path.join(DATA, rel))
-    t.set_editor_property("destination_path", dest)
-    t.set_editor_property("destination_name", name)
-    t.set_editor_property("automated", True)
-    t.set_editor_property("replace_existing", True)
-    t.set_editor_property("save", True)
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
-    tex = load(f"{dest}/{name}")
-    if tex:
-        tex.set_editor_property("srgb", True)
-        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
-        tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
-        tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+def flame_card_material(path, tex_path, frames):
+    """A filmed fire flipbook (frames x frames, base at the bottom of each cell) on the flame
+    cards from trans_prep: turned about Z to face the camera (the card is built across X; the
+    vertex colour R holds its width / 200 cm), each fire its own place in the loop (G) and
+    some mirrored (B). Additive: the smoke in the flipbook drops out, the fire glows."""
+    tex = load(tex_path)
+    if tex.get_editor_property("max_texture_size") != FLAME_MAX_TEXTURE:
+        tex.set_editor_property("max_texture_size", FLAME_MAX_TEXTURE)
         eal.save_loaded_asset(tex)
-    return tex
-
-
-def flame_material(path, info):
-    """Additive flames on the exported crossed quads (UV v = 0 at the base): trans_prep's
-    teardrop texture, swaying more towards the tip, flickering. (Computing the shape in nodes
-    came out as solid lit cards.)"""
-    tex = import_texture(info["flame_texture"], f"{ASSETS}/Textures", "T_Flame")
     m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
     m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
     m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
     m.set_editor_property("two_sided", True)
-    uv = node(m, unreal.MaterialExpressionTextureCoordinate, -1400, 0)
-    v = node(m, unreal.MaterialExpressionComponentMask, -1250, 150, g=True)
-    wire(m, uv, v)
-    t = node(m, unreal.MaterialExpressionTime, -1400, 300)
-    tv = node(m, unreal.MaterialExpressionMultiply, -1250, 300, const_b=9.0)
-    wire(m, t, tv, "A")
-    wp = local_position(m, -1550, 450)
-    ph0 = node(m, unreal.MaterialExpressionDotProduct, -1250, 450)
-    wire(m, wp, ph0, "A")
-    wire(m, node(m, unreal.MaterialExpressionConstant3Vector, -1400, 550, constant=unreal.LinearColor(0.021, 0.017, 0.0, 1)), ph0, "B")
-    vv = node(m, unreal.MaterialExpressionMultiply, -1250, 380, const_b=6.0)
-    wire(m, v, vv, "A")
-    ph = node(m, unreal.MaterialExpressionAdd, -1100, 350)
-    wire(m, tv, ph, "A")
-    wire(m, vv, ph, "B")
-    ph2 = node(m, unreal.MaterialExpressionAdd, -950, 400)
-    wire(m, ph, ph2, "A")
-    wire(m, ph0, ph2, "B")
-    sw = node(m, unreal.MaterialExpressionSine, -800, 400, period=6.283)
-    wire(m, ph2, sw)
-    amp = node(m, unreal.MaterialExpressionMultiply, -650, 400)
-    wire(m, sw, amp, "A")
-    vk = node(m, unreal.MaterialExpressionMultiply, -800, 500, const_b=0.07)
-    wire(m, v, vk, "A")
-    wire(m, vk, amp, "B")
-    shift = node(m, unreal.MaterialExpressionMultiply, -500, 400)   # (amp, 0): sideways only
-    wire(m, amp, shift, "A")
-    wire(m, node(m, unreal.MaterialExpressionConstant2Vector, -650, 550, r=1.0, g=0.0), shift, "B")
-    uv2 = node(m, unreal.MaterialExpressionAdd, -350, 100)
-    wire(m, uv, uv2, "A")
-    wire(m, shift, uv2, "B")
-    ts = node(m, unreal.MaterialExpressionTextureSample, -150, 0, texture=tex)
-    wire(m, uv2, ts, "UVs")
-    f = flicker(m, -500, 700, 13.0, 0.35)
-    lit = node(m, unreal.MaterialExpressionMultiply, 100, 100)
-    wire(m, ts, lit, "A", "RGB")
-    wire(m, f, lit, "B")
-    k = node(m, unreal.MaterialExpressionMultiply, 250, 100, const_b=FLAME_GLOW)
-    wire(m, lit, k, "A")
-    mel.connect_material_property(k, "", MP.MP_EMISSIVE_COLOR)
+    E = unreal
+
+    def op(cls, x, y, ia=None, ib=None, ia_out="", ib_out="", **kw):
+        if cls == E.MaterialExpressionComponentMask:   # its flags don't all default to off
+            kw = {ch: kw.get(ch, False) for ch in "rgba"}
+        n = node(m, cls, x, y, **kw)
+        if ia is not None:
+            wire(m, ia, n, "A" if ib is not None or cls in (E.MaterialExpressionMultiply, E.MaterialExpressionAdd, E.MaterialExpressionSubtract) else "", ia_out)
+        if ib is not None:
+            wire(m, ib, n, "B", ib_out)
+        return n
+
+    uv = node(m, E.MaterialExpressionTextureCoordinate, -2400, 0)
+    uu = op(E.MaterialExpressionComponentMask, -2250, 0, uv, r=True)
+    vv = op(E.MaterialExpressionComponentMask, -2250, 100, uv, g=True)
+    vc = node(m, E.MaterialExpressionVertexColor, -2550, 300)
+    vc_r = op(E.MaterialExpressionComponentMask, -2400, 300, vc, r=True)
+    vc_g = op(E.MaterialExpressionComponentMask, -2400, 400, vc, g=True)
+    vc_b = op(E.MaterialExpressionComponentMask, -2400, 500, vc, b=True)
+    # --- facing the camera: offset = (u - 0.5) * width * (camera right, level - X)
+    right = node(m, E.MaterialExpressionTransform, -2100, 600)
+    right.set_editor_property("transform_source_type", E.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_VIEW)
+    right.set_editor_property("transform_type", E.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    wire(m, node(m, E.MaterialExpressionConstant3Vector, -2250, 600, constant=E.LinearColor(1, 0, 0, 1)), right, "")
+    level = op(E.MaterialExpressionMultiply, -1950, 600, right, node(m, E.MaterialExpressionConstant3Vector, -2100, 700, constant=E.LinearColor(1, 1, 0, 1)))
+    rn = op(E.MaterialExpressionNormalize, -1800, 600, level)
+    diff = op(E.MaterialExpressionSubtract, -1650, 600, rn, node(m, E.MaterialExpressionConstant3Vector, -1800, 700, constant=E.LinearColor(1, 0, 0, 1)))
+    du = op(E.MaterialExpressionSubtract, -1950, 450, uu, const_b=0.5)
+    width = op(E.MaterialExpressionMultiply, -2100, 350, vc_r, const_b=200.0)
+    off = op(E.MaterialExpressionMultiply, -1800, 450, du, width)
+    wpo = op(E.MaterialExpressionMultiply, -1500, 500, off, diff)
+    mel.connect_material_property(wpo, "", MP.MP_WORLD_POSITION_OFFSET)
+    # --- the flipbook: frame = floor(frac(t * fps / n + phase) * n), the next one blended in
+    n = frames * frames
+    t = node(m, E.MaterialExpressionTime, -2400, 900)
+    tk = op(E.MaterialExpressionMultiply, -2250, 900, t, const_b=FLAME_FPS / n)
+    ph = op(E.MaterialExpressionAdd, -2100, 900, tk, vc_g)
+    fr = op(E.MaterialExpressionFrac, -1950, 900, ph)
+    f = op(E.MaterialExpressionMultiply, -1800, 900, fr, const_b=float(n))
+    fi = op(E.MaterialExpressionFloor, -1650, 900, f)
+    blend = op(E.MaterialExpressionFrac, -1650, 1000, f)
+    # mirrored: u -> 1 - u
+    one_u = op(E.MaterialExpressionOneMinus, -2100, 0, uu)
+    um = op(E.MaterialExpressionLinearInterpolate, -1950, 0, uu, one_u)
+    wire(m, vc_b, um, "Alpha")
+    inv_v = op(E.MaterialExpressionOneMinus, -2100, 100, vv)
+
+    def cell_uv(frame, x, y):
+        col = op(E.MaterialExpressionFmod, x, y, frame, node(m, E.MaterialExpressionConstant, x - 150, y + 60, r=float(frames)))
+        row = op(E.MaterialExpressionFloor, x + 150, y + 100, op(E.MaterialExpressionMultiply, x, y + 100, frame, const_b=1.0 / frames))
+        cu = op(E.MaterialExpressionAdd, x + 300, y, col, um)
+        cv = op(E.MaterialExpressionAdd, x + 300, y + 100, row, inv_v)
+        both = op(E.MaterialExpressionAppendVector, x + 450, y, cu, cv)
+        return op(E.MaterialExpressionMultiply, x + 600, y, both, const_b=1.0 / frames)
+
+    f0 = cell_uv(fi, -1400, 900)
+    nxt = op(E.MaterialExpressionFmod, -1500, 1200, op(E.MaterialExpressionAdd, -1650, 1200, fi, const_b=1.0),
+             node(m, E.MaterialExpressionConstant, -1650, 1300, r=float(n)))
+    f1 = cell_uv(nxt, -1400, 1200)
+    s0 = node(m, E.MaterialExpressionTextureSample, -600, 900, texture=tex)
+    wire(m, f0, s0, "UVs")
+    s1 = node(m, E.MaterialExpressionTextureSample, -600, 1200, texture=tex)
+    wire(m, f1, s1, "UVs")
+    rgba = op(E.MaterialExpressionLinearInterpolate, -350, 1000, s0, s1, ia_out="RGBA", ib_out="RGBA")
+    wire(m, blend, rgba, "Alpha")
+    rgb = op(E.MaterialExpressionComponentMask, -200, 950, rgba, r=True, g=True, b=True)
+    al = op(E.MaterialExpressionComponentMask, -200, 1100, rgba, a=True)
+    # the flipbook's smoke is grey: keep what's fire (red well over blue)
+    red = op(E.MaterialExpressionComponentMask, -200, 1250, rgba, r=True)
+    blue = op(E.MaterialExpressionComponentMask, -200, 1350, rgba, b=True)
+    fire = op(E.MaterialExpressionSaturate, 100, 1300, op(E.MaterialExpressionMultiply, -50, 1300,
+              op(E.MaterialExpressionSubtract, -100, 1300, red, blue), const_b=FLAME_SMOKE_CUT))
+    lit = op(E.MaterialExpressionMultiply, 0, 1100, op(E.MaterialExpressionMultiply, -50, 1000, rgb, al), fire)
+    glow = op(E.MaterialExpressionMultiply, 150, 1000, lit, const_b=FLAME_GLOW)
+    mel.connect_material_property(glow, "", MP.MP_EMISSIVE_COLOR)
     mel.recompile_material(m)
     return m
+
+
+def ensure_nanite(mesh):
+    """Fab models that come without Nanite (the 30-75k triangle jack-o'-lanterns): on, saved."""
+    ns = mesh.get_editor_property("nanite_settings")
+    if not ns.get_editor_property("enabled"):
+        ns.set_editor_property("enabled", True)
+        mesh.set_editor_property("nanite_settings", ns)
+        eal.save_loaded_asset(mesh)
+        log(f"nanite on for {mesh.get_path_name()}")
+
+
+def pumpkin_material(name, prefix):
+    """The scan's colour, normal and roughness, its emissive map (the candle inside showing
+    through the carved face) glowing and flickering."""
+    t = {k: load(f"{FAB}/Jack_O__Lanterns/{prefix}_{k}") for k in ("BaseColor", "Normal", "OcclusionRoughnessMetallic", "Emissive")}
+    m = fresh(f"{MATS}/M_Pumpkin_{name}", unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("used_with_nanite", True)
+    m.set_editor_property("used_with_instanced_static_meshes", True)
+    if t["BaseColor"]:
+        b = node(m, unreal.MaterialExpressionTextureSample, -600, 0, texture=t["BaseColor"])
+        mel.connect_material_property(b, "RGB", MP.MP_BASE_COLOR)
+    if t["Normal"]:
+        n = node(m, unreal.MaterialExpressionTextureSample, -600, 250, texture=t["Normal"],
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        mel.connect_material_property(n, "RGB", MP.MP_NORMAL)
+    if t["OcclusionRoughnessMetallic"]:
+        o = node(m, unreal.MaterialExpressionTextureSample, -600, 500, texture=t["OcclusionRoughnessMetallic"])
+        mel.connect_material_property(o, "G", MP.MP_ROUGHNESS)
+    if t["Emissive"]:
+        e = node(m, unreal.MaterialExpressionTextureSample, -600, 750, texture=t["Emissive"])
+        f = flicker(m, -700, 1000, 11.0, 0.4)
+        k = node(m, unreal.MaterialExpressionMultiply, -300, 750)
+        wire(m, e, k, "A", "RGB")
+        wire(m, f, k, "B")
+        g = node(m, unreal.MaterialExpressionMultiply, -150, 750, const_b=PUMPKIN_GLOW)
+        wire(m, k, g, "A")
+        mel.connect_material_property(g, "", MP.MP_EMISSIVE_COLOR)
+    mel.recompile_material(m)
+    return m
+
+
+def props(info):
+    """The Fab torches, lamp posts and jack-o'-lanterns from props.csv (an ATreeField: each model
+    at its own size times the CSV scale)."""
+    t = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
+    t.set_actor_label("Props")
+    t.set_editor_property("csv_file", os.path.join(DATA, info["props"]))
+    t.set_editor_property("cull_distance", 120000.0)
+    sp_all, missing = {}, []
+    for name, path in PROP_MODELS.items():
+        mesh = load(path)
+        if not mesh:
+            missing.append(name)
+            continue
+        if "Pumpkin" in name:
+            ensure_nanite(mesh)
+        rb.allow_instancing(mesh)
+        b = mesh.get_bounding_box()
+        h = (b.max.z - b.min.z) / 100.0
+        sp = unreal.TreeSpecies()
+        sp.set_editor_property("meshes", [mesh])
+        sp.set_editor_property("keep_proportions", True)
+        sp.set_editor_property("size_m", unreal.Vector2D(h, h))
+        sp.set_editor_property("sink_m", 0.02)
+        if name in PUMPKIN_TEXTURES:
+            sp.set_editor_property("materials", [pumpkin_material(name, PUMPKIN_TEXTURES[name])])
+        sp_all[name] = sp
+    t.set_editor_property("species", sp_all)
+    t.rebuild()
+    log(f"props: {t.get_tree_count()}" + (f" (missing models: {missing})" if missing else ""))
 
 
 def place_mesh(name, materials, label, nanite=True, uvs=False, shadows=True, colours=True):
@@ -554,7 +721,7 @@ def place_mesh(name, materials, label, nanite=True, uvs=False, shadows=True, col
 
 
 def castle_and_fire(info):
-    stone = vcol_material(f"{MATS}/M_CastleStone", 0.85, rb.SURFACES["Rock"])
+    stone = castle_stone_material(f"{MATS}/M_CastleStone", info["castle_centre_cm"][2])
     roof = vcol_material(f"{MATS}/M_CastleRoof", 0.5, None, 0.5)
     place_mesh("castle_stone", [stone], "CastleStone")
     place_mesh("castle_roof", [roof], "CastleRoof")
@@ -563,7 +730,16 @@ def castle_and_fire(info):
             place_mesh(f"windows_{k}", [window_material(f"{MATS}/M_Windows_{k}", col)], f"Windows_{k}",
                        nanite=True, shadows=False, colours=False)
     place_mesh("fixtures", [vcol_material(f"{MATS}/M_Fixtures", 0.75)], "Fixtures")
-    place_mesh("flames", [flame_material(f"{MATS}/M_Flame", info)], "Flames", nanite=False, uvs=True, shadows=False)
+    flames = [flame_card_material(f"{MATS}/M_Flame_{k}", path, n) for k, (path, n) in enumerate(FLAMES)]
+    p = lambda s: os.path.join(DATA, s)
+    vf, tf, uf, cf, gf = info["flames"]
+    mesh = unreal.WorldTools.mesh_from_parts(p(vf), p(tf), f"{ASSETS}/SM_Flames", flames, p("flames_normals.f32"),
+                                             p(cf), p(gf), 200.0, False, p(uf))
+    eal.save_loaded_asset(mesh)
+    a = actors.spawn_actor_from_object(mesh, unreal.Vector(0, 0, 0))
+    a.set_actor_label("Flames")
+    a.static_mesh_component.set_editor_property("cast_shadow", False)
+    props(info)
     f = actors.spawn_actor_from_class(unreal.FireField, unreal.Vector(0, 0, 0))
     f.set_actor_label("Fire")
     for k, v in {"csv_file": os.path.join(DATA, info["fires"]), "pool": FIRE_POOL, "shadowed": FIRE_SHADOWED,
@@ -655,33 +831,52 @@ def pools(info):
 
 
 def bat_mesh():
-    """A body and two scalloped wings along X (cm), like Godot's TransBats; the material beats
-    the wings by distance from the body."""
+    """The Fab bat's rig in its bind pose (wings spread) as a static mesh: turned to Godot's bat
+    axes (wings along X, the head forwards along +Y, belly down), BAT_SPAN_CM across, the eyes
+    dropped. The material beats the wings by distance from the body."""
     import struct
-    v = [(0, 25, 0), (8, -20, 0), (-8, -20, 0)]
-    t = [(0, 1, 2)]
-    for s in (-1, 1):
-        base = len(v)
-        v += [(s * 7, 12, 0), (s * 7, -15, 0), (s * 75, 5, 5), (s * 42, -14, 0), (s * 66, -12, 2)]
-        rf, rbk, tip, mid, out = range(base, base + 5)
-        t += [(rf, tip, mid), (rf, mid, rbk), (mid, tip, out)]
-    # both faces: a bat seen from below must not vanish
-    t += [(a, c, b) for a, b, c in t]
-    pv = os.path.join(DATA, "bat_verts.f32")
-    pt = os.path.join(DATA, "bat_tris.i32")
-    with open(pv, "wb") as f:
-        f.write(struct.pack(f"<{len(v) * 3}f", *[c for p in v for c in p]))
-    with open(pt, "wb") as f:
-        f.write(struct.pack(f"<{len(t) * 3}i", *[c for p in t for c in p]))
+    src = os.path.join(DATA, "bat_src")
+    if not unreal.WorldTools.skeletal_mesh_to_buffers(load(BAT_MODEL), src):
+        raise RuntimeError(f"can't read {BAT_MODEL}")
+    rd = lambda s, f: list(struct.iter_unpack(f, open(f"{src}_{s}", "rb").read()))
+    v, nrm, uvs, groups = rd("verts.f32", "<3f"), rd("normals.f32", "<3f"), rd("uvs.f32", "<2f"), rd("groups.i32", "<i")
+    keep = [t for t, (g,) in enumerate(groups) if g == BAT_BODY_SLOT]
+    body = [v[3 * t + k] for t in keep for k in range(3)]
+    lo = [min(p[i] for p in body) for i in range(3)]
+    hi = [max(p[i] for p in body) for i in range(3)]
+    k = BAT_SPAN_CM / (hi[1] - lo[1])
+    # the model: up the Z axis, wings along Y, belly towards -X. Godot's: (Y, Z, X) of it.
+    cx, cy, cz = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + (hi[2] - lo[2]) * 0.45
+    out_v, out_n, out_uv = [], [], []
+    for t in keep:
+        for j in range(3):
+            x, y, z = v[3 * t + j]
+            nx, ny, nz = nrm[3 * t + j]
+            out_v += [(y - cy) * k, (z - cz) * k, (x - cx) * k]
+            out_n += [ny, nz, nx]
+            out_uv += list(uvs[3 * t + j])
+    files = {}
+    for name, fmt, data in (("verts", "f", out_v), ("normals", "f", out_n), ("uvs", "f", out_uv),
+                            ("tris", "i", list(range(len(keep) * 3)))):
+        files[name] = os.path.join(DATA, f"bat_{name}.{'f32' if fmt == 'f' else 'i32'}")
+        with open(files[name], "wb") as f:
+            f.write(struct.pack(f"<{len(data)}{fmt}", *data))
     m = fresh(f"{MATS}/M_Bat", unreal.Material, unreal.MaterialFactoryNew())
     m.set_editor_property("used_with_instanced_static_meshes", True)
     m.set_editor_property("two_sided", True)
-    mel.connect_material_property(node(m, unreal.MaterialExpressionConstant3Vector, -400, 0,
-                                       constant=unreal.LinearColor(0.012, 0.01, 0.01, 1)), "", MP.MP_BASE_COLOR)
-    mel.connect_material_property(scalar(m, 0.9, -400, 100), "", MP.MP_ROUGHNESS)
+    tex = load(BAT_TEXTURE)
+    if tex:
+        ts = node(m, unreal.MaterialExpressionTextureSample, -700, 0, texture=tex)
+        dark = node(m, unreal.MaterialExpressionMultiply, -400, 0, const_b=BAT_SHADE)
+        wire(m, ts, dark, "A", "RGB")
+        mel.connect_material_property(dark, "", MP.MP_BASE_COLOR)
+    else:
+        mel.connect_material_property(node(m, unreal.MaterialExpressionConstant3Vector, -400, 0,
+                                           constant=unreal.LinearColor(0.012, 0.01, 0.01, 1)), "", MP.MP_BASE_COLOR)
+    mel.connect_material_property(scalar(m, 0.8, -400, 100), "", MP.MP_ROUGHNESS)
     # wingbeat: up and down by |local x|, ~7 beats a second, each bat its own phase
     lp = node(m, unreal.MaterialExpressionPreSkinnedPosition, -1200, 300)
-    lx = node(m, unreal.MaterialExpressionComponentMask, -1050, 300, r=True)
+    lx = node(m, unreal.MaterialExpressionComponentMask, -1050, 300, r=True, g=False, b=False, a=False)
     wire(m, lp, lx)
     ax = node(m, unreal.MaterialExpressionAbs, -900, 300)
     wire(m, lx, ax)
@@ -706,8 +901,10 @@ def bat_mesh():
     wire(m, k, up, "B")
     mel.connect_material_property(up, "", MP.MP_WORLD_POSITION_OFFSET)
     mel.recompile_material(m)
-    mesh = unreal.WorldTools.mesh_from_parts(pv, pt, f"{ASSETS}/SM_Bat", [m], "", "", "", 200.0, False, "")
+    mesh = unreal.WorldTools.mesh_from_parts(files["verts"], files["tris"], f"{ASSETS}/SM_Bat", [m], files["normals"], "", "",
+                                             200.0, False, files["uvs"])
     eal.save_loaded_asset(mesh)
+    log(f"bat: {len(keep)} triangles")
     return mesh
 
 

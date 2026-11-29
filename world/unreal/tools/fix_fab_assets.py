@@ -21,6 +21,12 @@ FIXES = {
     f"{F}/Animal_Carcasses_Pack/Deer": None,
     f"{F}/Animal_Carcasses_Pack/WildCat": (0.46, 0.3),          # a 3 m cat skeleton: down to ~2 m long
     f"{F}/Forest_trail_path/forest_trail_path/StaticMeshes/forest_trail_path": None,   # 1.07 M vertices
+    # Transylvania (trans_build.py PROP_MODELS)
+    f"{F}/Medieval_Lamp_Post_💡/medieval_lamp_post/StaticMeshes/medieval_lamp_post": None,
+    f"{F}/Jack_O__Lanterns/TripoPumpkin": None,
+    f"{F}/Jack_O__Lanterns/KitPumpkin1": None,
+    f"{F}/Jack_O__Lanterns/EvilPumpkin1": None,
+    f"{F}/Jack_O__Lanterns/LoonyPumpkin1": None,
 }
 
 sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)

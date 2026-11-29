@@ -14,6 +14,7 @@ CMakeLists.txt
 Generated/
 # Fab / Megascans assets: licensed to the user, may not be handed on (the repo is public)
 Content/Fab/
+Content/F_FreeFlameFx_Pack/
 Content/Developers/
 Content/Collections/
 # rebuilt by tools/riverlands_build.py and tools/trans_build.py

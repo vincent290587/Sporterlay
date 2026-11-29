@@ -12,8 +12,10 @@ Without --export it runs the Godot export first (godot --headless ... --world=tr
   grass: Heath (dark dried grass, the open ground), Forest (litter under the trees, from the
   trees' own density), Grass (moss patches), Wet (mud by the black pools and in the misty
   hollows), Rock (steep), Scree (the crag's flanks), Dirt (the verge), Snow (the high tops);
-- the road ribbon and grass clumps (riverlands_prep), trees.csv, rocks.csv, fires.csv, bats.csv
-  in Unreal axes (X = x, Y = z, Z = y, cm), and the castle, fixtures and flames as mesh buffers
+- the road ribbon and grass clumps (riverlands_prep), trees.csv, rocks.csv, bats.csv in Unreal
+  axes (X = x, Y = z, Z = y, cm); props.csv (Fab torches, lamp posts, jack-o'-lanterns where
+  Godot's torches, braziers and wall brackets stood), fires.csv and the flame cards from them;
+  the castle and the wayside crosses as mesh buffers
   (positions and normals swapped to Unreal axes, triangles reversed: the swap flips winding);
 - landscape.json for the build.
 """
@@ -36,7 +38,26 @@ GENERATED = REPO / "world" / "unreal" / "SporterlayWorld" / "Generated"
 CORE_N, CORE_STEP = rp.CORE_N, rp.CORE_STEP
 FAR_N, FAR_STEP, FAR_SINK = rp.FAR_N, rp.FAR_STEP, rp.FAR_SINK
 LAYERS = rp.LAYERS
-MESHES = ["castle_stone", "castle_roof", "castle_glow", "fixtures", "flames"]
+MESHES = ["castle_stone", "castle_roof", "castle_glow", "fixtures"]   # fixtures: the wayside crosses
+
+# Fire on Fab models (trans_build.py places them from props.csv). The standing torch is the
+# Megascans medieval library torch (1.83 m, a cage on a tripod), the castle braziers the same
+# larger, the gate brackets become the medieval lamp post (a stone pillar, a lantern hanging
+# 75 cm out on its -Y side). Heights in m of the model before scaling.
+TORCH_SCALE = 1.25         # 2.3 m: Godot's torch flame sat at 2.45 m
+BRAZIER_SCALE = 1.4
+TORCH_FUEL_M = 1.62        # the fire's base in the torch's cage (cage 1.53..1.83 m)
+LAMP_ARM_M, LAMP_FIRE_M = 0.75, 1.62   # the lantern: out along -Y, and its candle's height
+LAMP_OFF_WALL_M = 0.45
+# flame cards: the flipbook cell's height in m (the flame fills ~half of it) and where the
+# flame's base sits in the cell (fraction from the bottom)
+FLAME_CELL_M = {0: 1.2, 1: 1.25, 2: 0.32}   # torch, brazier, lantern candle
+FLAME_BASE = {0: 0.06, 1: 0.12, 2: 0.06}
+FLAME_SLOT = {0: 0, 1: 1, 2: 0}               # 0: the torch flipbook, 1: the bonfire one
+FIRE_ABOVE_M = {0: 0.3, 1: 0.45, 2: 0.08}     # the light, over the flame's base
+# jack-o'-lanterns by the wayside crosses and at the outer gate: (model, scale to ~40 cm)
+PUMPKINS = [("TripoPumpkin", 0.45), ("KitPumpkin1", 1.2), ("EvilPumpkin1", 0.7), ("LoonyPumpkin1", 1.0)]
+
 
 
 def run_export(seed, out):
@@ -176,37 +197,101 @@ def split_windows(out):
     return counts
 
 
-def flame_texture(path, w=64, h=128):
-    """An RGBA flame: a tongue tapering to a point, white-yellow at the core, orange to red at
-    the edge, alpha the shape. Row 0 is the flame's base (Unreal UV v = 0 is the top row, and
-    the exported quads have v = 0 at the base)."""
-    u = (np.arange(w) + 0.5) / w
-    v = (np.arange(h) + 0.5) / h
-    uu, vv = np.meshgrid(u, v)
-    # a teardrop: widest a quarter of the way up, rounded at the base, drawn to a point
-    half = 0.47 * (1 - vv) ** 0.55 * np.clip(vv * 3.0 + 0.3, 0, 1) ** 0.5
-    d = np.abs(uu - 0.5) / np.maximum(half, 1e-3)
-    body = np.clip(1 - d * d, 0, 1) ** 0.9
-    core = np.clip(1 - d * 1.6, 0, 1) ** 1.5 * (1 - vv) ** 0.6
-    col = np.stack([np.ones_like(body), 0.3 + 0.62 * core, 0.05 + 0.6 * core ** 1.5], -1)
-    rgba = np.concatenate([col * body[..., None], body[..., None]], -1)
-    rgba_png(path, (np.clip(rgba, 0, 1) * 255).astype(np.uint8))
+def srgb_u8(lin):
+    """Linear 0..1 -> the byte Unreal reads back as that value (vertex colours are sRGB)."""
+    lin = np.clip(lin, 0, 1)
+    s = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
+    return np.round(s * 255).astype(np.uint8)
 
 
-def rgba_png(path, a):
-    """8-bit RGBA PNG (h x w x 4), without Pillow."""
-    import struct
-    import zlib
-    h, w, _ = a.shape
-    raw = b"".join(b"\x00" + a[y].tobytes() for y in range(h))
+def u(v):
+    """Godot (x, y, z) m -> Unreal (X, Y, Z) cm."""
+    return np.array([v[0], v[2], v[1]]) * 100.0
 
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    with open(path, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n")
-        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)))
-        f.write(chunk(b"IDAT", zlib.compress(raw, 9)))
-        f.write(chunk(b"IEND", b""))
+
+def fire_props(ex, out, h, xs, road, seed):
+    """props.csv (ATreeField's columns, the scale on the model's own size), fires.csv for AFireField, and the flame
+    cards: one quad per fire at its base, X across, the material turns it to the camera."""
+    rng = np.random.default_rng(seed + 2100)
+    fx = np.genfromtxt(ex / "fixtures.csv", delimiter=",", names=True, dtype=None, encoding="utf-8")
+    godot_fires = np.genfromtxt(ex / "fires.csv", delimiter=",", names=True)
+    ground = lambda gx, gz: float(rp.sample_core(h, xs, np.array([gx]), np.array([gz]))[0])
+    road_xz = road[:, [0, 2]]
+    props, fires = [], []   # fires: (Unreal base cm, kind)
+    for r in fx:
+        m = np.array([[r["m00"], r["m01"], r["m02"]], [r["m10"], r["m11"], r["m12"]], [r["m20"], r["m21"], r["m22"]]])
+        o = np.array([r["ox"], r["oy"], r["oz"]])
+        if r["part"] in ("torch", "brazier"):
+            s = (TORCH_SCALE if r["part"] == "torch" else BRAZIER_SCALE) * m[1, 1]
+            p = u(o)
+            props.append(("torch", "lib", *p, rng.uniform(0, 360), s))
+            fires.append((p + [0, 0, TORCH_FUEL_M * s * 100], 0 if r["part"] == "torch" else 1))
+        else:   # a wall bracket: its local -z points out of the wall
+            out_dir = -m[:, 2] / np.linalg.norm(m[:, 2])
+            base = o + out_dir * LAMP_OFF_WALL_M
+            base[1] = ground(base[0], base[2])
+            # the lantern towards the road (through the gate)
+            k = np.argmin(((road_xz - base[[0, 2]]) ** 2).sum(1))
+            d = road_xz[k] - base[[0, 2]]
+            arm = np.array([d[0], 0.0, d[1]]) / max(np.hypot(*d), 1e-6)
+            au = u(arm) / 100.0
+            yaw = math.degrees(math.atan2(au[0], -au[1]))   # the model's -Y onto the arm
+            p = u(base)
+            props.append(("lamp", "lamp", *p, yaw, 1.0))
+            fires.append((p + au * LAMP_ARM_M * 100 + [0, 0, LAMP_FIRE_M * 100], 2))
+            if rng.random() < 0.7:
+                side = np.cross([0, 0, 1], au)
+                q = p + side * rng.choice([-1, 1]) * 70 + au * -30
+                k = rng.integers(len(PUMPKINS))
+                q[2] = ground(q[0] / 100, q[1] / 100) * 100
+                props.append(("pumpkin", PUMPKINS[k][0], *q, rng.uniform(0, 360), PUMPKINS[k][1]))
+    # the wayside crosses keep Godot's lantern (baked with the cross); a pumpkin or two at the foot
+    for g in godot_fires:
+        if int(g["kind"]) != 2:
+            continue
+        base = np.array([g["x"], g["y"] - 0.3 * 0.45, g["z"]])
+        fires.append((u(base), 2))
+        # on the verge between the cross and the road, out of the tall grass
+        k = np.argmin(((road_xz - [g["x"], g["z"]]) ** 2).sum(1))
+        d = road_xz[k] - [g["x"], g["z"]]
+        to_road = d / max(np.hypot(*d), 1e-6)
+        along = np.array([-to_road[1], to_road[0]])
+        for side in rng.permutation([-1.0, 1.0])[:rng.integers(1, 3)]:
+            q = np.array([g["x"], g["z"]]) + to_road * rng.uniform(1.0, 1.5) + along * side * rng.uniform(0.4, 0.9)
+            gx, gz = q
+            k = rng.integers(len(PUMPKINS))
+            props.append(("pumpkin", PUMPKINS[k][0], gx * 100, gz * 100, ground(gx, gz) * 100 - 3, rng.uniform(0, 360), PUMPKINS[k][1]))
+    with open(out / "props.csv", "w") as f:
+        f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")   # ATreeField's columns: Species is the model
+        for kind, model, x, y, z, yaw, s in props:
+            f.write(f"{x:.1f},{y:.1f},{z:.1f},{model},{s:.3f},0,{yaw:.1f}\n")
+    with open(out / "fires.csv", "w") as f:
+        f.write("X,Y,Z,Kind\n")
+        for p, kind in fires:
+            q = p + [0, 0, FIRE_ABOVE_M[kind] * 100]
+            f.write(f"{q[0]:.1f},{q[1]:.1f},{q[2]:.1f},{kind}\n")
+    # flame cards
+    verts, uvs, cols, tris, groups = [], [], [], [], []
+    for p, kind in fires:
+        cell = FLAME_CELL_M[kind] * rng.uniform(0.9, 1.1) * 100
+        b = len(verts)
+        bottom = p[2] - FLAME_BASE[kind] * cell
+        phase, mirror = rng.random(), float(rng.random() < 0.5)
+        for uu, vv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+            verts.append((p[0] + (uu - 0.5) * cell, p[1], bottom + vv * cell))
+            uvs.append((uu, vv))
+            cols.append((cell / 200.0, phase, mirror, 1.0))
+        tris += [(b, b + 2, b + 1), (b, b + 3, b + 2)]
+        groups += [FLAME_SLOT[kind]] * 2
+    np.asarray(verts, "<f4").tofile(out / "flames_verts.f32")
+    np.asarray(uvs, "<f4").tofile(out / "flames_uvs.f32")
+    srgb_u8(np.asarray(cols)).tofile(out / "flames_colors.u8")
+    np.asarray(tris, "<i4").tofile(out / "flames_tris.i32")
+    np.asarray(groups, "<i4").tofile(out / "flames_groups.i32")
+    np.tile(np.array([0, -1, 0], "<f4"), (len(verts), 1)).tofile(out / "flames_normals.f32")
+    kinds = {k: sum(1 for x in props if x[0] == k) for k in ("torch", "lamp", "pumpkin")}
+    print(f"fire: {kinds}, {len(fires)} flames")
+    return len(fires)
 
 
 def to_unreal_mesh(ex, out, name):
@@ -305,11 +390,7 @@ def main():
         for r, z in zip(rocks, rz):
             v = rng.integers(0, 6)
             f.write(f"{r['x'] * 100:.0f},{r['z'] * 100:.0f},{z * 100:.0f},rock{v},{r['size'] * 0.55:.2f},0,{rng.uniform(0, 360):.0f}\n")
-    fires = np.genfromtxt(ex / "fires.csv", delimiter=",", names=True)
-    with open(out / "fires.csv", "w") as f:
-        f.write("X,Y,Z,Kind\n")
-        for r in fires:
-            f.write(f"{r['x'] * 100:.1f},{r['z'] * 100:.1f},{r['y'] * 100:.1f},{int(r['kind'])}\n")
+    fires = fire_props(ex, out, h, xs, road, seed)
     bats = np.genfromtxt(ex / "bats.csv", delimiter=",", names=True)
     with open(out / "bats.csv", "w") as f:
         f.write("X,Y,Z,Scale,Radius,Speed,Height,Phase\n")
@@ -318,7 +399,6 @@ def main():
                     f"{b['speed']:.4f},{b['height'] * 100:.0f},{b['phase']:.3f}\n")
     counts = {name: to_unreal_mesh(ex, out, name) for name in MESHES}
     windows = split_windows(out)
-    flame_texture(out / "T_Flame.png")
     (out / "sounds").mkdir(exist_ok=True)
     for k in range(3):
         thunder(out / "sounds" / f"Thunder_{k}.wav", seed + 1500 + k)
@@ -349,10 +429,11 @@ def main():
         "castle_fwd": [fw[0], fw[2], fw[1]], "castle_right": [rt[0], rt[2], rt[1]],
         "castle_s_m": meta["castle_s"],
         "moon_dir_unreal": [md[0], md[2], md[1]],
-        "thunder": [f"sounds/Thunder_{k}.wav" for k in range(3)], "flame_texture": "T_Flame.png",
+        "thunder": [f"sounds/Thunder_{k}.wav" for k in range(3)], "props": "props.csv",
+        "flames": ["flames_verts.f32", "flames_tris.i32", "flames_uvs.f32", "flames_colors.u8", "flames_groups.i32"],
     }
     (out / "landscape.json").write_text(json.dumps(info, indent=2))
-    print(f"wrote {out}  (heights {zmin}..{zmax} m, {len(trees)} trees, {len(rocks)} rocks, {len(fires)} fires, "
+    print(f"wrote {out}  (heights {zmin}..{zmax} m, {len(trees)} trees, {len(rocks)} rocks, {fires} fires, "
           f"{len(bats)} bats, meshes {counts})")
 
 

@@ -131,9 +131,17 @@ func export_data(dir: String) -> void:
 	f.close()
 	for k: String in castle.meshes:
 		_mesh(dir + "/castle_" + k, (castle.meshes[k] as Mesh).surface_get_arrays(0))
+	# torches, braziers and wall brackets as placements (Unreal puts its own models there),
+	# the wayside crosses baked
+	f = FileAccess.open(dir + "/fixtures.csv", FileAccess.WRITE)
+	f.store_line("part,m00,m01,m02,ox,m10,m11,m12,oy,m20,m21,m22,oz")   # rows of the transform: columns are the local axes
+	for k: String in ["torch", "brazier", "bracket"]:
+		var d: PackedFloat32Array = (fire.parts[k][0] as Instancer).data
+		for o in range(0, d.size(), 16):
+			f.store_line(k + "," + ",".join(Array(d.slice(o, o + 12)).map(func(x: float) -> String: return "%.4f" % x)))
+	f.close()
 	var fixtures := MeshBuilder.new()
-	for k: String in ["torch", "brazier", "bracket", "cross"]:
-		_bake(fixtures, fire.parts[k][0], fire.parts[k][1])
+	_bake(fixtures, fire.parts.cross[0], fire.parts.cross[1])
 	_mesh(dir + "/fixtures", fixtures.commit().surface_get_arrays(0))
 	var flames := MeshBuilder.new()
 	_bake(flames, fire.parts.flame[0], fire.parts.flame[1])

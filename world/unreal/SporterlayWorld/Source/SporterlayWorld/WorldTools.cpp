@@ -1,5 +1,6 @@
 #include "WorldTools.h"
 
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -235,4 +236,66 @@ TArray<FString> UWorldTools::MaterialErrors(UMaterial* Material)
 	}
 #endif
 	return Out;
+}
+
+int32 UWorldTools::SkeletalMeshToBuffers(USkeletalMesh* Mesh, const FString& Prefix)
+{
+#if WITH_EDITOR
+	const FMeshDescription* Desc = Mesh ? Mesh->GetMeshDescription(0) : nullptr;
+	if (!Desc)
+	{
+		UE_LOG(LogWorldTools, Error, TEXT("No mesh description for %s"), Mesh ? *Mesh->GetPathName() : TEXT("(null)"));
+		return 0;
+	}
+	// the generic attributes (positions, normals, UVs, slot names) skeletal descriptions share
+	FStaticMeshConstAttributes Attributes(*Desc);
+	const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+	const TVertexInstanceAttributesConstRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+	const TVertexInstanceAttributesConstRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+	const TPolygonGroupAttributesConstRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+	const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
+	TArray<float> Verts, Norms, UVOut;
+	TArray<int32> Tris, Groups;
+	for (const FTriangleID Tri : Desc->Triangles().GetElementIDs())
+	{
+		const FPolygonGroupID Group = Desc->GetTrianglePolygonGroup(Tri);
+		int32 Slot = Group.GetValue();
+		if (SlotNames.IsValid())
+		{
+			const FName Name = SlotNames[Group];
+			for (int32 m = 0; m < Materials.Num(); ++m)
+			{
+				if (Materials[m].ImportedMaterialSlotName == Name)
+				{
+					Slot = m;
+					break;
+				}
+			}
+		}
+		for (const FVertexInstanceID Inst : Desc->GetTriangleVertexInstances(Tri))
+		{
+			const FVector3f P = Positions[Desc->GetVertexInstanceVertex(Inst)];
+			const FVector3f N = Normals.IsValid() ? Normals[Inst] : FVector3f::UpVector;
+			const FVector2f UV = UVs.IsValid() && UVs.GetNumChannels() > 0 ? UVs.Get(Inst, 0) : FVector2f::ZeroVector;
+			Tris.Add(Verts.Num() / 3);
+			Verts.Append({P.X, P.Y, P.Z});
+			Norms.Append({N.X, N.Y, N.Z});
+			UVOut.Append({UV.X, UV.Y});
+		}
+		Groups.Add(Slot);
+	}
+	auto Write = [&Prefix](const TCHAR* Suffix, const void* Data, int64 Bytes)
+	{
+		return FFileHelper::SaveArrayToFile(TArrayView<const uint8>(static_cast<const uint8*>(Data), Bytes), *(Prefix + Suffix));
+	};
+	const bool bOk = Write(TEXT("_verts.f32"), Verts.GetData(), Verts.Num() * sizeof(float))
+		&& Write(TEXT("_normals.f32"), Norms.GetData(), Norms.Num() * sizeof(float))
+		&& Write(TEXT("_uvs.f32"), UVOut.GetData(), UVOut.Num() * sizeof(float))
+		&& Write(TEXT("_tris.i32"), Tris.GetData(), Tris.Num() * sizeof(int32))
+		&& Write(TEXT("_groups.i32"), Groups.GetData(), Groups.Num() * sizeof(int32));
+	UE_LOG(LogWorldTools, Log, TEXT("%s: %d triangles, %d materials -> %s_*"), *Mesh->GetPathName(), Groups.Num(), Materials.Num(), *Prefix);
+	return bOk ? Groups.Num() : 0;
+#else
+	return 0;
+#endif
 }
