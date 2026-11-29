@@ -54,6 +54,18 @@ On the pawn (place one in the level to edit it, or subclass it in Blueprint): `E
 `LaneOffset` (keep right), `LookAhead` (how far ahead the camera aims). On the route:
 `GradeWindow` (grade measured over ±15 m), `SegmentLength`, `RoadWidth`.
 
+## Riverlands
+
+The Godot autumn river basin as `/Game/Riverlands/Riverlands` (the default map):
+
+    sh tools/riverlands_trees.sh        # once: the PVE tree models
+    sh tools/riverlands_build.sh [seed] # prep (runs the Godot export) + headless build, ~5 min
+
+The trees are PVE models (`riverlands_trees.py`) in Godot's autumn colours: prep gives each
+broadleaf Godot's palette (its hue noise, ±0.25 at random per tree) as species
+`broadleaf_green/yellow/orange/red`, and the build tints their leaves (`AUTUMN_LEAVES`:
+`BaseColor Tint Leaves` on the PVE leaf material); birches are gold, twisted trees red.
+
 ## Transylvania
 
 The Godot world's dusk ride to the vampire's castle (`world/godot/scripts/worlds/transylvania`),

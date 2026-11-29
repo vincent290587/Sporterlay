@@ -83,7 +83,7 @@ TREE_SPECIES = {
     "twisted": (["Twisted_A", "Broadleaf_B"], 10.0, "bare"),
 }
 AUTUMN = {"autumn": (0.80, 0.36, 0.12), "autumn_dark": (0.48, 0.22, 0.09)}
-FOLIAGE_SLOT = 1   # PVE deciduous models: 0 bark, 1 leaves, 2 bark
+FOLIAGE_SLOT = rb.LEAF_SLOT
 M3D = "/Game/Fab/Megascans/3D"
 ROCKS = [rb.ms3d("Mossy_Forest_Boulder_wgsqdh2"), rb.ms3d("Nordic_Forest_Cluster_Medium_xisgcic"),
          rb.ms3d("Granite_Boulder_rjxuY"), rb.ms3d("Icelandic_Boulder_sjfrI"),
@@ -811,16 +811,7 @@ def leaf_material(kind):
         mel.connect_material_property(scalar(m, 0.0, -300, 0), "", MP.MP_OPACITY_MASK)
         mel.recompile_material(m)
         return m
-    parent = load("/ProceduralVegetationEditor/SampleAssets/StarterContent/DeciduousTree_01/Materials/MI_LeafTree_01_Foliage")
-    mi = fresh(path, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    mel.set_material_instance_parent(mi, parent)
-    c = AUTUMN[kind]
-    mel.set_material_instance_vector_parameter_value(mi, "BaseColor Tint Leaves", unreal.LinearColor(*c, 1.0))
-    mel.set_material_instance_vector_parameter_value(mi, "BaseColor Tint Leaf Backside", unreal.LinearColor(*c, 1.0))
-    mel.set_material_instance_vector_parameter_value(mi, "Translucency Tint", unreal.LinearColor(c[0] * 0.8, c[1] * 0.6, c[2] * 0.4, 1.0))
-    mel.update_material_instance(mi)
-    eal.save_loaded_asset(mi)
-    return mi
+    return rb.tinted_leaves(path, AUTUMN[kind])
 
 
 def forest(info):

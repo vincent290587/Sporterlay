@@ -49,6 +49,7 @@ FAR_SINK = 25.0        # m the far landscape drops under the core, so the core i
 LAYERS = ["Grass", "Forest", "Heath", "Wet", "Rock", "Scree", "Dirt", "Snow"]
 ROAD_SURFACE = 0.08    # m the ground sits under the road surface
 SNOW = 600.0
+AUTUMN_PALETTES = ("green", "yellow", "orange", "red")   # Godot's broadleaf palettes, in hue order
 
 
 # --- small helpers ------------------------------------------------------------
@@ -799,10 +800,16 @@ def main():
     tz = sample_core(h, xs, trees["x"], trees["z"])
     rng = np.random.default_rng(seed + 1100)
     yaw = rng.uniform(0, 360, len(trees))
+    # each broadleaf's autumn palette as Godot picks it (river_ecology.build_trees: the hue
+    # noise, +-0.25 at random per tree), as its own species so the build can tint its leaves
+    jitter = np.random.default_rng(seed + 1200).uniform(-0.25, 0.25, len(trees))
     with open(out / "trees.csv", "w") as f:
         f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")
-        for t, z, a in zip(trees, tz, yaw):
-            f.write(f"{t['x'] * 100:.0f},{t['z'] * 100:.0f},{z * 100:.0f},{t['species']},{t['scale']:.3f},{t['hue']:.3f},{a:.0f}\n")
+        for t, z, a, j in zip(trees, tz, yaw, jitter):
+            sp = t["species"]
+            if sp == "broadleaf":
+                sp += "_" + AUTUMN_PALETTES[min(max(int((t["hue"] * 0.5 + 0.5 + j) * 4.0), 0), 3)]
+            f.write(f"{t['x'] * 100:.0f},{t['z'] * 100:.0f},{z * 100:.0f},{sp},{t['scale']:.3f},{t['hue']:.3f},{a:.0f}\n")
 
     # roadside rocks and shrubs, placed like trees (TreeField, same columns)
     half = meta["half"]

@@ -727,6 +727,33 @@ TREE_MODELS = {   # species in trees.csv: models (SM_<name>), placeholders where
     "twisted": ["Twisted_A", "Twisted_B"],
     "dead": ["Broadleaf_C"],
 }
+# Godot's autumn: prep splits the broadleaves by palette (broadleaf_<palette>), birches are gold
+# and twisted trees red. Each gets the PVE leaves with this BaseColor Tint Leaves (linear; the
+# model's own 0.5 grey keeps it green)
+AUTUMN_LEAVES = {
+    "green": None,
+    "yellow": (0.86, 0.70, 0.16),
+    "orange": (0.88, 0.44, 0.10),
+    "red": (0.74, 0.20, 0.08),
+    "birch": (0.92, 0.76, 0.22),
+}
+TREE_LEAVES = {"birch": "birch", "twisted": "red"}
+TREE_PALETTES = ("green", "yellow", "orange", "red")   # riverlands_prep.AUTUMN_PALETTES
+LEAF_SLOT = 1   # PVE deciduous models: 0 bark, 1 leaves, 2 bark
+PVE_LEAVES = "/ProceduralVegetationEditor/SampleAssets/StarterContent/DeciduousTree_01/Materials/MI_LeafTree_01_Foliage"
+
+
+def tinted_leaves(path, c):
+    """The PVE deciduous leaves in colour c (linear): base colour, back side and the light
+    through them."""
+    mi = fresh(path, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, load(PVE_LEAVES))
+    mel.set_material_instance_vector_parameter_value(mi, "BaseColor Tint Leaves", unreal.LinearColor(*c, 1.0))
+    mel.set_material_instance_vector_parameter_value(mi, "BaseColor Tint Leaf Backside", unreal.LinearColor(*c, 1.0))
+    mel.set_material_instance_vector_parameter_value(mi, "Translucency Tint", unreal.LinearColor(c[0] * 0.8, c[1] * 0.6, c[2] * 0.4, 1.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi)
+    return mi
 
 
 def trees(info):
@@ -734,15 +761,25 @@ def trees(info):
     t.set_actor_label("Trees")
     t.set_editor_property("csv_file", os.path.join(DATA, info["trees"]))
     species = t.get_editor_property("species")
-    found = []
-    for name, models in TREE_MODELS.items():
-        meshes = [m for m in (load(f"{TREES}/SM_{x}") for x in models) if m]
-        if name in species and meshes:
-            sp = species[name]
-            sp.set_editor_property("meshes", meshes)
-            sp.set_editor_property("keep_proportions", True)
-            species[name] = sp
-            found.append(f"{name} {len(meshes)}")
+    # (csv species, model group, leaves)
+    wanted = [(n, n, TREE_LEAVES.get(n)) for n in TREE_MODELS] + [(f"broadleaf_{p}", "broadleaf", p) for p in TREE_PALETTES]
+    leaves, found = {}, []
+    for name, group, leaf in wanted:
+        meshes = [m for m in (load(f"{TREES}/SM_{x}") for x in TREE_MODELS[group]) if m]
+        if group not in species or not meshes:
+            continue
+        sp = species[group] if name == group else unreal.TreeSpecies()
+        sp.set_editor_property("size_m", species[group].get_editor_property("size_m"))
+        sp.set_editor_property("meshes", meshes)
+        sp.set_editor_property("keep_proportions", True)
+        if AUTUMN_LEAVES.get(leaf):
+            if leaf not in leaves:
+                leaves[leaf] = tinted_leaves(f"{MATS}/MI_Leaves_{leaf}", AUTUMN_LEAVES[leaf])
+            mats = [None] * (LEAF_SLOT + 1)
+            mats[LEAF_SLOT] = leaves[leaf]
+            sp.set_editor_property("materials", mats)
+        species[name] = sp
+        found.append(f"{name} {len(meshes)}")
     t.set_editor_property("species", species)
     t.rebuild()
     log(f"trees: {t.get_tree_count()} (models: {', '.join(found) or 'none, placeholders'})")
