@@ -22,10 +22,10 @@ FVector ABatSwarm::Position(const FBat& B, float T) const
 	const float A = B.Phase + B.Speed * RoamPace * T;
 	const FVector Ground = B.Centre + FVector(FMath::Cos(A) * B.Radius, FMath::Sin(A) * B.Radius, B.Height);
 	// ...and the bat hunts insects in loops round it: a circle or a figure of eight, 6-15 m
-	// across, flown fast (8-12 m/s), the eight turned its own way
+	// across, flown fast (10.5-15.5 m/s), the eight turned its own way
 	const float Seed = FMath::Frac(B.Phase * 7.31f);
 	const float L = FMath::Clamp(B.Radius * 0.4f, 300.0f, 750.0f);
-	const float Speed = FMath::Lerp(800.0f, 1200.0f, FMath::Frac(Seed * 13.7f));
+	const float Speed = FMath::Lerp(1050.0f, 1550.0f, FMath::Frac(Seed * 13.7f));
 	const bool bEight = Seed >= 0.45f;
 	// an eight's path is ~1.5x a circle's per turn of U (same speed: slower U)
 	const float W = (B.Speed >= 0.0f ? 1.0f : -1.0f) * Speed / (L * (bEight ? 1.5f : 1.0f));
@@ -49,7 +49,7 @@ FTransform ABatSwarm::At(const FBat& B, float T) const
 	const FVector V = (P2 - P0).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	const FVector Acc = (P2 - 2.0f * P1 + P0) / (Dt * Dt);
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, V).GetSafeNormal();
-	const float Bank = FMath::Clamp(0.7f * FMath::Atan2(FVector::DotProduct(Acc, Side), 981.0f), -MaxBank, MaxBank);
+	const float Bank = FMath::Clamp(FMath::Atan2(FVector::DotProduct(Acc, Side), 981.0f), -MaxBank, MaxBank);
 	const FVector Up = FQuat(V, -Bank).RotateVector(FVector::UpVector);
 	const FRotator R = FRotationMatrix::MakeFromYZ(V, Up).Rotator();
 	// the erratic flutter of a hunting bat: a small sideways twitch, the heading left alone

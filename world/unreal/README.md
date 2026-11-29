@@ -82,7 +82,7 @@ rebuilt in Unreal as `/Game/Transylvania/Transylvania`:
   `trans_prep.thunder`: N-waves from every few metres of a tortuous channel (leader, branches,
   a long run in the cloud), spread in time by their distance, loudest square-on, muffled by the
   air, then the valley's echoes; stereo.
-- Bats hunt fast (8-12 m/s) in loops and figures of eight 6-15 m across, with a flutter and dives, round a point drifting
+- Bats hunt fast (10.5-15.5 m/s) in loops and figures of eight 6-15 m across, with a flutter and dives, round a point drifting
   slowly round a tower or along the road, pointed along their flight and banked into turns.
   `-stormhold=T` strikes at T s and holds the flash for 2 s (for screenshots).
 

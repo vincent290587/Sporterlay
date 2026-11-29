@@ -1,5 +1,5 @@
 // Bats (Transylvania): each hunts in fast loops (a circle or a figure of eight 6-15 m across at
-// 8-12 m/s, a flutter, now and then a dive), round a point that drifts slowly along its CSV
+// 10.5-15.5 m/s, a flutter, now and then a dive), round a point that drifts slowly along its CSV
 // circle (round a tower, over the road); pointed along its flight and banked into the turn. One instanced mesh moved every tick; the wings beat in the material (world position
 // offset by PerInstanceRandom). Godot's TransBats does the same on the GPU.
 
@@ -49,7 +49,7 @@ public:
 
 	// the most a bat banks into a turn (radians)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bats")
-	float MaxBank = 0.6f;
+	float MaxBank = 1.0f;
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
