@@ -61,7 +61,7 @@ rebuilt in Unreal as `/Game/Transylvania/Transylvania`:
   rocks, fires, bats, the castle and the wayside crosses baked into meshes, where the torches,
   braziers and wall brackets stand) into 1 m landscapes, paint layers with Riverlands' layer
   names (dark heath, forest litter, mud in the misty hollows, scree on the crag), the props and
-  flame cards, and three synthesised thunderclaps.
+  flame cards, and six thunder clips (near to far).
 - `tools/trans_build.py` (reuses `riverlands_build.py`): Godot's navy night sky on a sky dome
   (stars, the moon with seas, an afterglow), the moon as the light behind the castle, fixed
   dark exposure, haze and mist below the mist line; the castle (Megascans castle wall, mossy at
