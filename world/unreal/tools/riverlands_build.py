@@ -38,7 +38,7 @@ ROAD_POINT_EVERY = 5   # road.csv points (2 m apart) per spline point
 LAYER_COLOURS = {
     "Grass": (0.16, 0.24, 0.06), "Forest": (0.12, 0.08, 0.035), "Heath": (0.32, 0.24, 0.10),
     "Wet": (0.10, 0.16, 0.05), "Rock": (0.24, 0.22, 0.20), "Scree": (0.30, 0.28, 0.24),
-    "Dirt": (0.26, 0.19, 0.11), "Snow": (0.85, 0.87, 0.90),
+    "Dirt": (0.26, 0.19, 0.11), "Snow": (0.85, 0.87, 0.90), "Bed": (0.20, 0.17, 0.12),
 }
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
@@ -89,9 +89,10 @@ SURFACES = {
     "Rock": "Surfaces/Rock_Cliff_sisofg3a/Medium/sisofg3a_tier_2/Textures/T_sisofg3a_2K",
     "Scree": "3D/Tundra_Rocky_Ground_vjepbafmw/Medium/vjepbafmw_tier_2/Textures/T_vjepbafmw_2K",
     "Dirt": "Surfaces/Forest_Floor_whegfh0/Medium/whegfh0_tier_2/Textures/T_whegfh0_2K",
+    "Bed": "Surfaces/River_Bank_Rocks_tcnjehgs/Medium/tcnjehgs_tier_2/Textures/T_tcnjehgs_2K",
 }
 ROAD_SURFACE = "Surfaces/Asphalt_Road_rltw3fp0/Medium/rltw3fp0_tier_2/Textures/T_rltw3fp0_2K"
-NEAR_TILE_M = {"Grass": 3.0, "Forest": 3.0, "Heath": 3.0, "Wet": 3.0, "Rock": 6.0, "Scree": 4.0, "Dirt": 3.0}
+NEAR_TILE_M = {"Grass": 3.0, "Forest": 3.0, "Heath": 3.0, "Wet": 3.0, "Rock": 6.0, "Scree": 4.0, "Dirt": 3.0, "Bed": 2.5}
 FAR_TILE_M = 23.0          # a second, larger tiling blended in with distance hides repeats
 FAR_BLEND_CM = (1500.0, 6000.0)
 # the cliff scan is pale grey, so mountains read as plaster from the road: darken it and drift
@@ -730,31 +731,44 @@ def water_material(path):
     return m
 
 
-# bridges (riverlands_prep.bridges): timber and stone, UVs in metres
-BRIDGE_WOOD = "3D/Urban_Shanty_Town_Fence_Wood_Modular_01_zglgcaagq/Medium/SM_zglgcaagq_tier_2/Textures/T_zglgcaagq_2k"
-BRIDGE_STONE = "3D/Japanese_Stone_Wall_ud0sdajfa/Medium/ud0sdajfa_tier_2/Textures/T_ud0sdajfa_2K"
-BRIDGE_TILE_M = {"wood": 2.0, "stone": 3.0}
+# bridges (riverlands_prep.bridges): UVs in metres. The Megascans beams are unwrapped scans, so
+# each material tiles one rectangle of its texture (u0, v0, u1, v1) every (u, v) metres:
+# the deck's boards (their grain along v, so the planks lie across the road), the beam's faces
+BRIDGE_PLANKS = ("3D/Old_Wooden_Beam_vkbhcbg/Medium/vkbhcbg_tier_2/Textures/T_vkbhcbg_2K", (0.0, 0.36, 1.0, 0.98), (2.2, 4.2))
+BRIDGE_BEAMS = ("3D/Wooden_Beam_uebpbetfa/Medium/uebpbetfa_tier_2/Textures/T_uebpbetfa_2K", (0.0, 0.1, 1.0, 1.0), (1.5, 3.0))
+BRIDGE_STONE = ("3D/Japanese_Stone_Wall_ud0sdajfa/Medium/ud0sdajfa_tier_2/Textures/T_ud0sdajfa_2K", (0.0, 0.0, 1.0, 1.0), (3.0, 3.0))
 
 
-def uv_surface_material(path, prefix, tile_m, fallback):
-    """A Megascans B/N/ORM set on the mesh's UVs (metres), tiled every tile_m."""
+def uv_surface_material(path, spec, fallback):
+    """A Megascans B/N/ORM set on the mesh's UVs (metres): the rectangle spec[1] of the texture
+    repeated every spec[2] metres."""
+    prefix, (u0, v0, u1, v1), (tu, tv) = spec
     tex = {k: load(f"{MS}/{prefix}_{k}") for k in ("B", "N", "ORM")}
     if not all(tex.values()):
         return plain_material(path, fallback, 0.8)
     m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
-    uv = node(m, unreal.MaterialExpressionTextureCoordinate, -900, 200, u_tiling=1.0 / tile_m, v_tiling=1.0 / tile_m)
-    outs = {}
-    for k, (y, kind) in {"B": (0, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR),
-                         "N": (300, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL),
-                         "ORM": (600, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)}.items():
-        t = node(m, unreal.MaterialExpressionTextureSample, -600, y, texture=tex[k], sampler_type=kind)
-        wire(m, uv, t, "UVs")
-        outs[k] = t
+    uv = node(m, unreal.MaterialExpressionTextureCoordinate, -1300, 200, u_tiling=1.0 / tu, v_tiling=1.0 / tv)
+    fr = node(m, unreal.MaterialExpressionFrac, -1150, 200)
+    wire(m, uv, fr)
+    size = node(m, unreal.MaterialExpressionConstant2Vector, -1150, 320, r=u1 - u0, g=v1 - v0)
+    mul = node(m, unreal.MaterialExpressionMultiply, -1000, 200)
+    wire(m, fr, mul, "A")
+    wire(m, size, mul, "B")
+    off = node(m, unreal.MaterialExpressionConstant2Vector, -1000, 320, r=u0, g=v0)
+    add = node(m, unreal.MaterialExpressionAdd, -850, 200)
+    wire(m, mul, add, "A")
+    wire(m, off, add, "B")
+    # Megascans textures stream as virtual textures: tex_sample picks the matching sampler
+    outs = {k: tex_sample(m, tex[k], kind, add, -600, y)
+            for k, (y, kind) in {"B": (0, "colour"), "N": (300, "normal"), "ORM": (600, "masks")}.items()}
     mel.connect_material_property(outs["B"], "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(outs["N"], "RGB", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(outs["ORM"], "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     mel.connect_material_property(outs["ORM"], "G", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.recompile_material(m)
+    errors = unreal.WorldTools.material_errors(m)
+    if errors:
+        unreal.log_warning(f"{path}: {errors}")
     return m
 
 
@@ -763,8 +777,9 @@ def bridges(info):
     if not name or not os.path.exists(os.path.join(DATA, f"{name}_verts.f32")):
         return
     p = lambda s: os.path.join(DATA, f"{name}_{s}")
-    mats = [uv_surface_material(f"{MATS}/M_BridgeWood", BRIDGE_WOOD, BRIDGE_TILE_M["wood"], (0.18, 0.12, 0.07)),
-            uv_surface_material(f"{MATS}/M_BridgeStone", BRIDGE_STONE, BRIDGE_TILE_M["stone"], (0.3, 0.29, 0.27))]
+    mats = [uv_surface_material(f"{MATS}/M_BridgePlanks", BRIDGE_PLANKS, (0.18, 0.12, 0.07)),
+            uv_surface_material(f"{MATS}/M_BridgeStone", BRIDGE_STONE, (0.3, 0.29, 0.27)),
+            uv_surface_material(f"{MATS}/M_BridgeBeams", BRIDGE_BEAMS, (0.2, 0.14, 0.08))]
     mesh = unreal.WorldTools.mesh_from_parts(p("verts.f32"), p("tris.i32"), f"{ASSETS}/SM_Bridges", mats,
                                              p("normals.f32"), "", p("groups.i32"), 200.0, True, p("uvs.f32"))
     eal.save_loaded_asset(mesh)

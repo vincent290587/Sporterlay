@@ -46,7 +46,7 @@ CORE_STEP = 1.0        # m
 FAR_N = 4033
 FAR_STEP = 5.0
 FAR_SINK = 25.0        # m the far landscape drops under the core, so the core is what you see
-LAYERS = ["Grass", "Forest", "Heath", "Wet", "Rock", "Scree", "Dirt", "Snow"]
+LAYERS = ["Grass", "Forest", "Heath", "Wet", "Rock", "Scree", "Dirt", "Snow", "Bed"]   # Bed: river and lake beds
 ROAD_SURFACE = 0.08    # m the ground sits under the road surface
 SNOW = 600.0
 AUTUMN_PALETTES = ("green", "yellow", "orange", "red")   # Godot's broadleaf palettes, in hue order
@@ -348,11 +348,11 @@ def layers(xs, meta, ex, h, road_dist, seed, under=None):
     snow = smoothstep(SNOW - 40.0, SNOW + 20.0, h + 60.0 * patch) * smoothstep(0.55, 0.72, ny)
 
     # each layer covers what's below it in this order: later wins
-    # river and lake beds: gravel (Scree has no grass type) from just under the waterline,
-    # so no grass stands up through the water
+    # river and lake beds: river stones (no grass type) from just under the waterline, so no
+    # grass stands up through the water
     bed = smoothstep(0.0, 0.25, under) if under is not None else np.zeros(h.shape)
-    order = [("Forest", forest), ("Heath", heath), ("Wet", wet), ("Scree", np.maximum(scree, bed)),
-             ("Rock", rock), ("Snow", snow), ("Dirt", dirt)]
+    order = [("Forest", forest), ("Heath", heath), ("Wet", wet), ("Scree", scree),
+             ("Rock", rock), ("Snow", snow), ("Bed", bed), ("Dirt", dirt)]
     w = {"Grass": np.ones(h.shape)}
     for name, a in order:
         a = np.clip(a, 0, 1)
@@ -451,8 +451,8 @@ class MeshOut:
 
 
 def bridges(out, road, h, xs):
-    """The road's bridges (the Bridge flag from Godot) as one mesh, material group 0 timber,
-    1 stone. Built per 2 m road step: each piece is a box from one point to the next, in the
+    """The road's bridges (the Bridge flag from Godot) as one mesh, material group 0 the deck's
+    planks, 1 stone, 2 beams (stringers, kerbs, railings). Built per 2 m road step: each piece is a box from one point to the next, in the
     frame of that step (along, right, up), so the deck follows the road's curve and grade."""
     flag = road[:, 3] > 0
     n = len(road)
@@ -482,14 +482,14 @@ def bridges(out, road, h, xs):
             mesh.box(mid + vup * dz, along, right, vup, half_len, BRIDGE_HALF, (BRIDGE_DECK[1] - BRIDGE_DECK[0]) / 2, 0)
             for sgn in (-1.0, 1.0):
                 side = right * sgn
-                mesh.box(mid + side * (BRIDGE_HALF - 0.25) + vup * -0.75, along, right, vup, half_len, 0.18, 0.3, 0)
-                mesh.box(mid + side * (BRIDGE_HALF - 0.15) + vup * 0.08, along, right, vup, half_len, 0.15, 0.12, 0)
+                mesh.box(mid + side * (BRIDGE_HALF - 0.25) + vup * -0.75, along, right, vup, half_len, 0.18, 0.3, 2)
+                mesh.box(mid + side * (BRIDGE_HALF - 0.15) + vup * 0.08, along, right, vup, half_len, 0.15, 0.12, 2)
                 for z, hz in ((1.05, 0.06), (0.58, 0.05)):
-                    mesh.box(mid + side * (BRIDGE_HALF - 0.12) + vup * z, along, right, vup, half_len, 0.06, hz, 0)
+                    mesh.box(mid + side * (BRIDGE_HALF - 0.12) + vup * z, along, right, vup, half_len, 0.06, hz, 2)
         if flag[m2] and (start or m % BRIDGE_POST_EVERY == 0 or not flag[(m + 2) % n]):
             q = a if start or m % BRIDGE_POST_EVERY == 0 else b
             for sgn in (-1.0, 1.0):
-                mesh.box(q + right * sgn * (BRIDGE_HALF - 0.12) + up * 0.62, flat, right, up, 0.08, 0.08, 0.55, 0)
+                mesh.box(q + right * sgn * (BRIDGE_HALF - 0.12) + up * 0.62, flat, right, up, 0.08, 0.08, 0.55, 2)
         # stone piers, and an abutment at each end, where the ground is well under the stringers
         if m % BRIDGE_PIER_EVERY == 0 or start or not flag[m2]:
             top = a[2] - 1.0
@@ -1031,7 +1031,8 @@ def main():
 
     # top-down check picture of the paint layers (same colours as a rough map)
     colours = {"Grass": (120, 150, 70), "Forest": (70, 60, 35), "Heath": (165, 140, 85), "Wet": (85, 110, 60),
-               "Rock": (130, 125, 118), "Scree": (150, 140, 125), "Dirt": (150, 120, 85), "Snow": (240, 242, 248)}
+               "Rock": (130, 125, 118), "Scree": (150, 140, 125), "Dirt": (150, 120, 85), "Snow": (240, 242, 248),
+               "Bed": (110, 95, 75)}
     pic = sum(w8[k][..., None].astype(np.float64) * np.array(colours[k]) for k in LAYERS) / 255.0
     water_px = ~np.isnan(bilinear(grid(ex / "water.f32", meta["na"]), -meta["half"], meta["a_step"], xs, xs))
     pic[water_px] = (50, 110, 200)
