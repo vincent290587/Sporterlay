@@ -19,7 +19,7 @@ extends Node3D
 ##   --target-fps=60  frame rate the LOD manager keeps while riding
 ##   --auto-lod=on  let it adjust draw distances to the budget (off by default in --bench)
 ##   --fade=on      cross-fade between detail levels
-## Keys: Esc quit, H hide the text, F3 frame rate, F4 detail levels, F11 fullscreen, F2 next world,
+## Keys: Esc quit, H hide the text, L bike light, F3 frame rate, F4 detail levels, F11 fullscreen, F2 next world,
 ## Up/Down manual power without Sporterlay, M or Space mark a spot to fix later (see _mark).
 
 var worlds := {"valley": ValleyWorld, "riverlands": RiverWorld, "transylvania": TransWorld, "canyon": CanyonWorld, "endless": EndlessWorld, "giant": GiantWorld, "gallery": GalleryWorld}
@@ -222,6 +222,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_tree().quit()
 		KEY_H:
 			hud.visible = not hud.visible
+		KEY_L:
+			rider.bike_light.visible = not rider.bike_light.visible
 		KEY_F3:
 			show_fps = not show_fps
 		KEY_F4:

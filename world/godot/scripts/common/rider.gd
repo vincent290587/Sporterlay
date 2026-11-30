@@ -24,6 +24,8 @@ var distance := 0.0
 var odometer := 0.0
 var grade := 0.0
 var camera := Camera3D.new()
+## A handlebar light, off until L is pressed.
+var bike_light := SpotLight3D.new()
 var _placed := false
 
 
@@ -33,6 +35,19 @@ func _ready() -> void:
 	camera.far = 12000.0
 	add_child(camera)
 	camera.make_current()
+	# on the bars, ~1.05 m up and 0.5 m ahead of the eye, lighting the road ahead
+	bike_light.position = Vector3(0.0, -0.5, -0.5)
+	bike_light.rotation = Vector3(deg_to_rad(-1.5), 0.0, 0.0)
+	bike_light.light_color = Color(0.92, 0.95, 1.0)
+	bike_light.light_energy = 10.0
+	bike_light.spot_range = 60.0
+	bike_light.spot_attenuation = 1.2
+	bike_light.spot_angle = 30.0
+	bike_light.spot_angle_attenuation = 2.5
+	bike_light.light_specular = 0.0   # toon.gdshaderinc: no bands, so no ring in the beam
+	bike_light.shadow_enabled = true
+	bike_light.visible = false
+	add_child(bike_light)
 
 
 ## Forget the camera's smoothing, for a jump to another road.
