@@ -412,6 +412,9 @@ def _box_faces(c, ax, ay, az, hx, hy, hz):
     for n, a, b, ha, hb, hn in ((ax, ay, az, hy, hz, hx), (-ax, az, ay, hz, hy, hx),
                                 (ay, az, ax, hz, hx, hy), (-ay, ax, az, hx, hz, hy),
                                 (az, ax, ay, hx, hy, hz), (-az, ay, ax, hy, hx, hz)):
+        if np.dot(np.cross(a, b), n) < 0:
+            # the same UV handedness on every face (a mirrored one flips the normal map's relief)
+            a, b, ha, hb = b, a, hb, ha
         f = c + n * hn
         out.append(([f - a * ha - b * hb, f + a * ha - b * hb, f + a * ha + b * hb, f - a * ha + b * hb], n, ha, hb))
     return out
@@ -432,8 +435,10 @@ class MeshOut:
             self.uv.append(uv)
         for tri in ((b, b + 1, b + 2), (b, b + 2, b + 3)):
             a, c, d = (np.asarray(self.v[k]) for k in tri)
-            # Unreal's front face: the cross product of the edges along the outward normal
-            self.t.append(tri if np.dot(np.cross(c - a, d - a), normal) > 0 else (tri[0], tri[2], tri[1]))
+            # Unreal's front face (left-handed axes): the edges' cross product points inwards.
+            # The other way round, the near faces were culled and each beam showed its far,
+            # shaded side: one railing of every bridge went black
+            self.t.append(tri if np.dot(np.cross(c - a, d - a), normal) < 0 else (tri[0], tri[2], tri[1]))
             self.g.append(group)
 
     def box(self, c, ax, ay, az, hx, hy, hz, group):
