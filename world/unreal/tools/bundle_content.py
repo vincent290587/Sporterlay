@@ -17,7 +17,7 @@ import time
 import zipfile
 
 PROJECT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SporterlayWorld"))
-FOLDERS = ("Content/Fab", "Content/F_FreeFlameFx_Pack", "Content/Riverlands", "Content/Transylvania", "Content/Giant")
+FOLDERS = ("Content/Fab", "Content/F_FreeFlameFx_Pack", "Content/Riverlands", "Content/Transylvania", "Content/Giant", "Content/Endless")
 SKIP = (".DS_Store", "Thumbs.db")
 # read by the levels while they run (AFireField, ABatSwarm), from Generated/<world>-<seed>/
 RUNTIME = ("fires.csv", "bats.csv")

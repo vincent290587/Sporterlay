@@ -138,6 +138,44 @@ namespace Endless
 		TArray<float> S;
 	};
 
+	// One prop from the scatter, in Godot terms: a kind ("broad", "grass_mid", ...), the
+	// variant the Godot world would draw, ground position (m), yaw (rad), scales.
+	struct FProp
+	{
+		FName Kind;
+		int32 Variant;
+		FVector3f Pos;
+		float Yaw;
+		float Sxz;
+		float Sy;
+	};
+
+	// How a kind is drawn, for placing it off the game thread: each mesh's bounds (cm)
+	// and the TreeField-style sizing (see FTreeSpecies).
+	struct FKindRow
+	{
+		TArray<FBox> Bounds;
+		FVector2D SizeM = FVector2D(1.0, 1.0);
+		bool bKeepProportions = true;
+		double SinkM = 0.0;
+		bool bCenterOnBounds = false;
+	};
+
+	struct FKindTable
+	{
+		TMap<FName, int32> Index;
+		TArray<FKindRow> Rows;
+	};
+
+	// One component's worth of a tile's props: kind row, mesh, transforms relative to the
+	// tile's origin.
+	struct FPropGroup
+	{
+		int32 Kind;
+		int32 Mesh;
+		TArray<FTransform> Local;
+	};
+
 	// A built ground tile, ready for the game thread. Vertices are relative to Origin (Unreal
 	// axes, cm); the grid is (N x N) with Step m spacing, row by row along Godot z.
 	struct FTile
@@ -157,6 +195,7 @@ namespace Endless
 		TArray<float> Heights;
 		TArray<float> Dist;
 		TArray<FBiomeWeights> W;
+		TArray<FPropGroup> Props;
 	};
 
 	// EndlessLand: the ground as functions of position.
@@ -181,6 +220,13 @@ namespace Endless
 		FCol Color(double X, double Z, double H, double Ny, double Rd, const FBiomeWeights& W) const;
 		// Thread-safe: everything it reads is passed in or fixed after Setup().
 		TSharedPtr<FTile> BuildTile(FIntVector Key, const FRoadSample& Road, const TArray<FPad>& Pads) const;
+		static bool PadInside(const TArray<FPad>& Pads, double X, double Z, double Margin);
+		// EndlessScatter: plants and rocks on a near tile (same rules as Godot's, its own
+		// random numbers, so not the very same spots).
+		void Scatter(const FTile& T, const FRoadSample& Road, const TArray<FPad>& Pads, TArray<FProp>& Out) const;
+		// Scatter's props as transforms grouped by kind and mesh (kinds missing from the table
+		// are left out).
+		static void Place(FTile& T, const TArray<FProp>& Props, const FKindTable& Kinds);
 	};
 
 	// StreamRoute: the endless road, integrated from s = 0 in 2 m steps; only a window of

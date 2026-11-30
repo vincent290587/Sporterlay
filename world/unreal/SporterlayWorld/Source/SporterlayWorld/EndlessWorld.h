@@ -15,11 +15,34 @@
 #include "Tasks/Task.h"
 #include "EndlessGen.h"
 #include "RideTrack.h"
+#include "TreeField.h"
 #include "EndlessWorld.generated.h"
 
 class UMaterialInterface;
 class UProceduralMeshComponent;
+class UInstancedStaticMeshComponent;
 class ARiderPawn;
+
+// How one kind of prop the scatter places ("broad", "grass_mid", "rock", ...) is drawn: the
+// variant picks a mesh (variant % meshes); sized like a TreeField species.
+USTRUCT(BlueprintType)
+struct FEndlessKind
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kind")
+	FTreeSpecies Look;
+
+	// Per mesh (same order as Look.Meshes): a material for its slot 0, none: its own (or Look's).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kind")
+	TArray<TObjectPtr<UMaterialInterface>> MeshMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kind", meta = (Units = "m"))
+	float CullM = 1300.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kind")
+	bool bShadows = true;
+};
 
 UCLASS()
 class SPORTERLAYWORLD_API AEndlessWorld : public AActor, public IRideTrack
@@ -42,6 +65,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Endless", meta = (Units = "m"))
 	float RoadShoulder = 1.2f;
+
+	// Props by the scatter's kind names; kinds not listed aren't drawn.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Endless")
+	TMap<FName, FEndlessKind> Kinds;
+
+	// Time per frame for adding props to the scene.
+	UPROPERTY(EditAnywhere, Category = "Endless", meta = (Units = "ms"))
+	float PropBudgetMs = 1.5f;
 
 	// Ground tile tasks running at once.
 	UPROPERTY(EditAnywhere, Category = "Endless")
@@ -90,7 +121,30 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UProceduralMeshComponent>> RoadPool;
 
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> PropPool;
+
+	// a tile's prop components, and the groups still to add (a few a frame)
+	TMap<FIntVector, TArray<TObjectPtr<UInstancedStaticMeshComponent>>> TileProps;
+	TMap<FIntVector, int32> TileGen;   // bumped each time a tile lands, so stale props are dropped
+	int32 NextGen = 0;
+	struct FPendingProps
+	{
+		FIntVector Key;
+		int32 Gen;
+		FVector Origin;
+		Endless::FPropGroup Group;
+	};
+	TArray<FPendingProps> PendingProps;
+	int32 PendingHead = 0;
+	TSharedPtr<const Endless::FKindTable> KindTable;
+	TArray<const FEndlessKind*> KindRows;
+
 	TWeakObjectPtr<ARiderPawn> Rider;
+
+	void BuildKindTable();
+	int32 BuildProps(double BudgetMs);
+	void ReleaseProps(const FIntVector& Key);
 
 	void Setup();
 	void Update(double S);

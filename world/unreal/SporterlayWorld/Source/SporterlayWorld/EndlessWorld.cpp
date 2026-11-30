@@ -5,6 +5,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "ProceduralMeshComponent.h"
 #include "RiderPawn.h"
 
@@ -52,6 +54,7 @@ void AEndlessWorld::Setup()
 	FParse::Value(FCommandLine::Get(), TEXT("seed="), Seed);
 	Land.Setup(Seed);
 	Route.Setup(Seed, &Land);
+	BuildKindTable();
 	bReady = true;
 	FString Plan;
 	for (int32 K = 1; K < 7 && K < Land.Biomes.Kinds.Num(); ++K)
@@ -59,6 +62,37 @@ void AEndlessWorld::Setup()
 		Plan += FString::Printf(TEXT(", %s at %.1f km"), BiomeNames[Land.Biomes.Kinds[K]], Land.Biomes.Starts[K] / 1000.0);
 	}
 	UE_LOG(LogEndless, Display, TEXT("Endless seed %d: valley%s"), Seed, *Plan);
+}
+
+void AEndlessWorld::BuildKindTable()
+{
+	TSharedPtr<FKindTable> T = MakeShared<FKindTable>();
+	KindRows.Reset();
+	FString Missing;
+	for (const auto& It : Kinds)
+	{
+		FKindRow Row;
+		for (const UStaticMesh* M : It.Value.Look.Meshes)
+		{
+			if (M)
+			{
+				Row.Bounds.Add(M->GetBoundingBox());
+			}
+		}
+		if (Row.Bounds.Num() == 0)
+		{
+			Missing += TEXT(" ") + It.Key.ToString();
+			continue;
+		}
+		Row.SizeM = It.Value.Look.SizeM;
+		Row.bKeepProportions = It.Value.Look.bKeepProportions;
+		Row.SinkM = It.Value.Look.SinkM;
+		Row.bCenterOnBounds = It.Value.Look.bCenterOnBounds;
+		T->Index.Add(It.Key, T->Rows.Add(Row));
+		KindRows.Add(&It.Value);
+	}
+	KindTable = T;
+	UE_LOG(LogEndless, Display, TEXT("Endless: %d prop kinds%s%s"), T->Rows.Num(), Missing.IsEmpty() ? TEXT("") : TEXT(", no meshes for"), *Missing);
 }
 
 void AEndlessWorld::BeginPlay()
@@ -121,6 +155,7 @@ void AEndlessWorld::Tick(float DeltaSeconds)
 	}
 	Update(S);
 	Collect(TilesPerFrame);
+	BuildProps(PropBudgetMs);
 }
 
 void AEndlessWorld::Prime(double S)
@@ -136,6 +171,7 @@ void AEndlessWorld::Prime(double S)
 		Collect(100000);
 		Update(S);
 	}
+	BuildProps(1.0e9);
 	UE_LOG(LogEndless, Display, TEXT("Endless: %d tiles around %.0f m built in %.1f s"),
 		Tiles.Num(), S, FPlatformTime::Seconds() - T0);
 }
@@ -226,10 +262,18 @@ void AEndlessWorld::StartTile(FIntVector Key)
 	TSharedRef<FRoadSample> Road = MakeShared<FRoadSample>();
 	Route.PointsNear(Lo, Lo + FVector2D(Size, Size), RoadReachForTiles, *Road, bFar ? 4 : 1);
 	const FLand* L = &Land;
-	Tasks.Add(Key, UE::Tasks::Launch(TEXT("EndlessTile"), [L, Key, Road]()
+	TSharedPtr<const FKindTable> Table = KindTable;
+	Tasks.Add(Key, UE::Tasks::Launch(TEXT("EndlessTile"), [L, Key, Road, Table]()
 	{
 		const TArray<FPad> Pads;
-		return L->BuildTile(Key, *Road, Pads);
+		TSharedPtr<FTile> T = L->BuildTile(Key, *Road, Pads);
+		if (!T->bFar && Table.IsValid())
+		{
+			TArray<FProp> Props;
+			L->Scatter(*T, *Road, Pads, Props);
+			FLand::Place(*T, Props, *Table);
+		}
+		return T;
 	}));
 }
 
@@ -304,6 +348,97 @@ void AEndlessWorld::AddTile(const FTile& T)
 	M->SetMaterial(0, GroundMaterial);
 	M->SetCastShadow(!T.bFar);
 	Tiles.Add(T.Key, M);
+	const int32 Gen = ++NextGen;
+	TileGen.Add(T.Key, Gen);
+	const FVector Origin(T.OriginM.X * 100.0, T.OriginM.Y * 100.0, 0.0);
+	for (const FPropGroup& G : T.Props)
+	{
+		PendingProps.Add({T.Key, Gen, Origin, G});
+	}
+}
+
+int32 AEndlessWorld::BuildProps(double BudgetMs)
+{
+	const double T0 = FPlatformTime::Seconds();
+	int32 Done = 0;
+	while (PendingHead < PendingProps.Num() && (FPlatformTime::Seconds() - T0) * 1000.0 < BudgetMs)
+	{
+		FPendingProps& P = PendingProps[PendingHead++];
+		if (TileGen.FindRef(P.Key) != P.Gen || !KindRows.IsValidIndex(P.Group.Kind))
+		{
+			continue;
+		}
+		const FEndlessKind& K = *KindRows[P.Group.Kind];
+		TArray<UStaticMesh*> Meshes;
+		for (UStaticMesh* M : K.Look.Meshes)
+		{
+			if (M)
+			{
+				Meshes.Add(M);
+			}
+		}
+		if (!Meshes.IsValidIndex(P.Group.Mesh))
+		{
+			continue;
+		}
+		UInstancedStaticMeshComponent* C = nullptr;
+		while (PropPool.Num() > 0 && !C)
+		{
+			C = PropPool.Pop();
+		}
+		if (!C)
+		{
+			C = NewObject<UInstancedStaticMeshComponent>(this, MakeUniqueObjectName(this, UInstancedStaticMeshComponent::StaticClass(), TEXT("Props")));
+			C->SetupAttachment(RootComponent);
+			C->SetUsingAbsoluteLocation(true);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			C->RegisterComponent();
+		}
+		C->SetWorldLocation(P.Origin);
+		C->SetStaticMesh(Meshes[P.Group.Mesh]);
+		C->EmptyOverrideMaterials();
+		for (int32 I = 0; I < K.Look.Materials.Num(); ++I)
+		{
+			if (K.Look.Materials[I])
+			{
+				C->SetMaterial(I, K.Look.Materials[I]);
+			}
+		}
+		if (K.MeshMaterial.IsValidIndex(P.Group.Mesh) && K.MeshMaterial[P.Group.Mesh])
+		{
+			C->SetMaterial(0, K.MeshMaterial[P.Group.Mesh]);
+		}
+		C->SetCastShadow(K.bShadows);
+		C->SetCullDistances(0, (int32)(K.CullM * 100.0f));
+		C->AddInstances(P.Group.Local, false, false);
+		C->SetVisibility(true);
+		TileProps.FindOrAdd(P.Key).Add(C);
+		++Done;
+	}
+	if (PendingHead >= PendingProps.Num())
+	{
+		PendingProps.Reset();
+		PendingHead = 0;
+	}
+	return Done;
+}
+
+void AEndlessWorld::ReleaseProps(const FIntVector& Key)
+{
+	if (TArray<TObjectPtr<UInstancedStaticMeshComponent>>* List = TileProps.Find(Key))
+	{
+		for (UInstancedStaticMeshComponent* C : *List)
+		{
+			if (C)
+			{
+				C->ClearInstances();
+				C->SetVisibility(false);
+				PropPool.Add(C);
+			}
+		}
+		TileProps.Remove(Key);
+	}
 }
 
 void AEndlessWorld::Unload()
@@ -320,6 +455,8 @@ void AEndlessWorld::Unload()
 	{
 		ReleaseComponent(TilePool, Tiles[Key]);
 		Tiles.Remove(Key);
+		TileGen.Remove(Key);
+		ReleaseProps(Key);
 	}
 }
 

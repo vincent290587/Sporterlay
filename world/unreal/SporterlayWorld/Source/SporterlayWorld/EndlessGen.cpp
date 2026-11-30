@@ -502,6 +502,358 @@ namespace Endless
 		return Out;
 	}
 
+	// ---- EndlessScatter ----
+
+	bool FLand::PadInside(const TArray<FPad>& Pads, double X, double Z, double Margin)
+	{
+		for (const FPad& P : Pads)
+		{
+			if (FVector2D::Distance(FVector2D(X, Z), FVector2D(P.Centre)) < P.Radius + Margin)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	namespace
+	{
+		constexpr double Cell = 7.0;
+
+		struct FSample
+		{
+			double H, Ny, Rd;
+			FBiomeWeights W;
+		};
+
+		// height, slope, road distance and biome weights at a point of the tile
+		bool SampleTile(const FTile& T, double X, double Z, FSample& Out)
+		{
+			const double Fx = (X - T.OriginM.X) / T.Step + 1.0;
+			const double Fz = (Z - T.OriginM.Y) / T.Step + 1.0;
+			const int32 I = (int32)Fx;
+			const int32 J = (int32)Fz;
+			if (Fx < 0.0 || Fz < 0.0 || I < 1 || J < 1 || I >= T.G - 2 || J >= T.G - 2)
+			{
+				return false;
+			}
+			const TArray<float>& Hs = T.Heights;
+			const int32 G = T.G;
+			const int32 K = J * G + I;
+			const double Tx = Fx - I, Tz = Fz - J;
+			Out.H = Lerp(Lerp(Hs[K], Hs[K + 1], Tx), Lerp(Hs[K + G], Hs[K + G + 1], Tx), Tz);
+			Out.Ny = FVector3f(Hs[K - 1] - Hs[K + 1], (float)(2.0 * T.Step), Hs[K - G] - Hs[K + G]).GetSafeNormal().Y;
+			Out.Rd = T.Dist[K];
+			Out.W = T.W[K];
+			return true;
+		}
+
+		int32 PickBiome(FRng& Rng, const FBiomeWeights& W)
+		{
+			double R = Rng.Randf();
+			for (int32 B = 0; B < BiomeCount; ++B)
+			{
+				R -= W.W[B];
+				if (R <= 0.0)
+				{
+					return B;
+				}
+			}
+			return BiomeCount - 1;
+		}
+
+		struct FPut
+		{
+			TArray<FProp>& Out;
+			void operator()(const TCHAR* Kind, int32 Variant, FVector3f Pos, double Yaw, double Sxz, double Sy) const
+			{
+				Out.Add({FName(Kind), Variant, Pos, (float)Yaw, (float)Sxz, (float)Sy});
+			}
+		};
+
+		void Rock(const FPut& Put, FRng& Rng, FVector3f Pos, double Rd, bool bSand)
+		{
+			const bool bBig = Rng.Randf() < 0.1;
+			const double S = (bBig ? Rng.RandfRange(2.5, 6.0) : Rng.RandfRange(0.5, 1.5)) * 0.6;
+			if (Rd < HalfWidth + 1.0 + S * 1.4)
+			{
+				return;
+			}
+			const int32 V = (int32)(Rng.Randi() % 3);
+			const double Yaw = Rng.Randf() * UE_TWO_PI;
+			Put(bSand ? TEXT("sandrock") : TEXT("rock"), V, Pos - FVector3f(0.0f, (float)(S * 0.15), 0.0f), Yaw, S, S * Rng.RandfRange(0.6, 1.0));
+		}
+	}
+
+	void FLand::Scatter(const FTile& T, const FRoadSample& Road, const TArray<FPad>& Pads, TArray<FProp>& Out) const
+	{
+		FRng Rng;
+		Rng.Seed(HashCombine(HashCombine(GetTypeHash(T.Key.X), GetTypeHash(T.Key.Y)), GetTypeHash(Seed + 900)));
+		const FPut Put{Out};
+		FNoise Forest;
+		Forest.Set(Seed + 900, 0.004, 3);
+		const double Ox = T.OriginM.X, Oz = T.OriginM.Y;
+		FSample At;
+
+		// trees, shrubs, cacti, rocks: one candidate per cell
+		for (double X = 0.0; X < Tile; X += Cell)
+		{
+			for (double Z = 0.0; Z < Tile; Z += Cell)
+			{
+				const double Px = Ox + X + Rng.Randf() * Cell;
+				const double Pz = Oz + Z + Rng.Randf() * Cell;
+				if (!SampleTile(T, Px, Pz, At))
+				{
+					continue;
+				}
+				if (At.Rd < HalfWidth + 4.0 || At.Ny < 0.78)
+				{
+					continue;
+				}
+				if (PadInside(Pads, Px, Pz, 90.0))   // a clearing round each landmark, so it's seen
+				{
+					continue;
+				}
+				const int32 B = PickBiome(Rng, At.W);
+				const double Dense = SmoothStep(-0.15, 0.35, Forest.Get2(Px, Pz));
+				const FVector3f Pos((float)Px, (float)(At.H - 0.1), (float)Pz);
+				const double Yaw = Rng.Randf() * UE_TWO_PI;
+				const double R = Rng.Randf();
+				switch (B)
+				{
+				case Valley:
+					if (R < Dense * 0.45 + 0.004)
+					{
+						const double S = Rng.RandfRange(0.7, 1.35);
+						const bool bPine = Rng.Randf() < 0.3;
+						Put(bPine ? TEXT("pine") : TEXT("broad"), (int32)(Rng.Randi() % 3), Pos, Yaw, S, S * Rng.RandfRange(0.9, 1.2));
+					}
+					else if (R < 0.52 && Rng.Randf() < 0.05)
+					{
+						Rock(Put, Rng, Pos, At.Rd, false);
+					}
+					break;
+				case Autumn:
+					if (R < Dense * 0.55 + 0.006)
+					{
+						const double S = Rng.RandfRange(0.7, 1.3);
+						const double Pick = Rng.Randf();
+						const TCHAR* Kind = Pick < 0.35 ? TEXT("orange") : Pick < 0.55 ? TEXT("red") : Pick < 0.75 ? TEXT("yellow") : Pick < 0.9 ? TEXT("birch") : TEXT("broad");
+						Put(Kind, (int32)(Rng.Randi() % 3), Pos, Yaw, S, S * Rng.RandfRange(0.9, 1.15));
+					}
+					else if (R < 0.65 && Rng.Randf() < 0.12)
+					{
+						Put(TEXT("bush"), 0, Pos, Yaw, Rng.RandfRange(0.8, 1.4), Rng.RandfRange(0.7, 1.1));
+					}
+					break;
+				case Dusk:
+					if (R < Dense * 0.6 + 0.03)
+					{
+						const double S = Rng.RandfRange(0.75, 1.3);
+						const double Pick = Rng.Randf();
+						if (Pick < 0.14)
+						{
+							Put(TEXT("dead"), (int32)(Rng.Randi() % 5), Pos, Yaw, S * 0.8, S * 0.8);
+						}
+						else if (Pick < 0.22)
+						{
+							Put(TEXT("twisted"), (int32)(Rng.Randi() % 5), Pos, Yaw, S, S);
+						}
+						else if (Pick < 0.4)
+						{
+							Put(TEXT("beech"), (int32)(Rng.Randi() % 3), Pos, Yaw, S, S * Rng.RandfRange(0.9, 1.1));
+						}
+						else
+						{
+							Put(TEXT("spruce"), (int32)(Rng.Randi() % 3), Pos, Yaw, S, S * Rng.RandfRange(0.95, 1.2));
+						}
+					}
+					else if (Rng.Randf() < 0.05)
+					{
+						Rock(Put, Rng, Pos, At.Rd, false);
+					}
+					break;
+				default:
+					if (At.Ny < 0.86)
+					{
+						continue;
+					}
+					if (R < 0.04)
+					{
+						const double S = Rng.RandfRange(0.35, 0.7);
+						Put(TEXT("juniper"), (int32)(Rng.Randi() % 3), Pos, Yaw, S, S);
+					}
+					else if (R < 0.08)
+					{
+						const double S = Rng.RandfRange(0.5, 1.1);
+						Put(TEXT("desert_bush"), 0, Pos, Yaw, S * 1.3, S * 0.8);
+					}
+					else if (R < 0.1 && At.Rd > HalfWidth + 6.0)
+					{
+						const double S = Rng.RandfRange(0.65, 1.35);
+						Put(TEXT("saguaro"), (int32)(Rng.Randi() % 4), Pos, Yaw, S, S);
+					}
+					else if (R < 0.13)
+					{
+						const double S = Rng.RandfRange(0.6, 1.3);
+						const bool bBarrel = Rng.Randf() < 0.5;
+						Put(bBarrel ? TEXT("barrel") : TEXT("pear"), (int32)(Rng.Randi() % 2), Pos, Yaw, S, S);
+					}
+					else if (R < 0.135 && At.Rd > 20.0)
+					{
+						const double H = Rng.RandfRange(5.0, 15.0);
+						const int32 V = (int32)(Rng.Randi() % 2);
+						// Godot's hoodoo is a unit column (width apart); here a rock model kept in proportion
+						Put(TEXT("hoodoo"), V, Pos - FVector3f(0.0f, 0.5f, 0.0f), Yaw, H, H);
+					}
+					else if (R < 0.15)
+					{
+						Rock(Put, Rng, Pos, At.Rd, true);
+					}
+					break;
+				}
+			}
+		}
+
+		// grass and flowers by the road, thinning out to ~120 m; ferns in the dusk forest
+		const TArray<FVector3f>& Rp = Road.P;
+		for (int32 Q = 0; Q < Rp.Num(); Q += 2)
+		{
+			const FVector3f& P = Rp[Q];
+			if (P.X < Ox - 10.0 || P.Z < Oz - 10.0 || P.X > Ox + Tile + 10.0 || P.Z > Oz + Tile + 10.0)
+			{
+				continue;
+			}
+			for (int32 K = 0; K < 30; ++K)
+			{
+				const double A = Rng.Randf() * UE_TWO_PI;
+				const double U = Rng.Randf();
+				const double Dist = HalfWidth + 0.6 + U * U * 120.0;
+				const double Px = P.X + FMath::Cos(A) * Dist;
+				const double Pz = P.Z + FMath::Sin(A) * Dist;
+				if (Px < Ox || Pz < Oz || Px >= Ox + Tile || Pz >= Oz + Tile)
+				{
+					continue;
+				}
+				if (!SampleTile(T, Px, Pz, At) || At.Rd < HalfWidth + 0.6 || At.Ny < 0.8)
+				{
+					continue;
+				}
+				if (PadInside(Pads, Px, Pz, 4.0))
+				{
+					continue;   // no grass through the village houses or in the lake
+				}
+				const int32 B = PickBiome(Rng, At.W);
+				const FVector3f Pos((float)Px, (float)(At.H - 0.03), (float)Pz);
+				const double Yaw = Rng.Randf() * UE_TWO_PI;
+				const double R = Rng.Randf();
+				const int32 V = (int32)(Rng.Randi() % 4);
+				switch (B)
+				{
+				case Valley:
+					if (R < 0.5)
+					{
+						Put(TEXT("grass_short"), V, Pos, Yaw, Rng.RandfRange(0.8, 1.3), Rng.RandfRange(0.7, 1.1));
+					}
+					else if (R < 0.85)
+					{
+						Put(TEXT("grass_mid"), V, Pos, Yaw, Rng.RandfRange(0.8, 1.3), Rng.RandfRange(0.7, 1.1));
+					}
+					else if (R < 0.93)
+					{
+						Put(TEXT("grass_tall"), V, Pos, Yaw, Rng.RandfRange(0.8, 1.2), Rng.RandfRange(0.7, 1.0));
+					}
+					else
+					{
+						Put(Rng.Randf() < 0.5 ? TEXT("flowers_y") : TEXT("flowers_p"), V, Pos, Yaw, 1.0, Rng.RandfRange(0.7, 1.1));
+					}
+					break;
+				case Autumn:
+					if (R < 0.55)
+					{
+						Put(TEXT("autumn_mid"), V, Pos, Yaw, Rng.RandfRange(0.8, 1.3), Rng.RandfRange(0.7, 1.1));
+					}
+					else if (R < 0.9)
+					{
+						Put(TEXT("autumn_tall"), V, Pos, Yaw, Rng.RandfRange(0.8, 1.2), Rng.RandfRange(0.7, 1.0));
+					}
+					else
+					{
+						Put(TEXT("autumn_short"), V, Pos, Yaw, 1.2, 0.8);
+					}
+					break;
+				case Dusk:
+					if (R < 0.25 && At.Rd > HalfWidth + 1.8)
+					{
+						Put(TEXT("fern"), V, Pos, Yaw, Rng.RandfRange(0.7, 1.3), Rng.RandfRange(0.7, 1.3));
+					}
+					else if (R < 0.6)
+					{
+						Put(TEXT("dusk_mid"), V, Pos, Yaw, Rng.RandfRange(0.8, 1.2), Rng.RandfRange(0.7, 1.0));
+					}
+					break;
+				default:
+					if (R < 0.35)
+					{
+						Put(TEXT("dry_short"), V, Pos, Yaw, Rng.RandfRange(0.8, 1.5), Rng.RandfRange(0.6, 1.2));
+					}
+					else if (R < 0.55)
+					{
+						Put(TEXT("dry_tall"), V, Pos, Yaw, Rng.RandfRange(0.7, 1.1), Rng.RandfRange(0.5, 0.85));
+					}
+					else if (R < 0.62)
+					{
+						Put(TEXT("flowers_y"), V, Pos, Yaw, 1.0, Rng.RandfRange(0.6, 0.9));
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	void FLand::Place(FTile& T, const TArray<FProp>& Props, const FKindTable& Kinds)
+	{
+		TMap<uint64, int32> Groups;
+		const FVector Origin(T.OriginM.X * 100.0, T.OriginM.Y * 100.0, 0.0);
+		for (const FProp& P : Props)
+		{
+			const int32* KindIndex = Kinds.Index.Find(P.Kind);
+			if (!KindIndex)
+			{
+				continue;
+			}
+			const FKindRow& Row = Kinds.Rows[*KindIndex];
+			if (Row.Bounds.Num() == 0)
+			{
+				continue;
+			}
+			const int32 M = P.Variant % Row.Bounds.Num();
+			const FBox& B = Row.Bounds[M];
+			const FVector Size = B.GetSize();
+			// like ATreeField: the height from SizeM.Y x the scale; keeping proportions the
+			// width follows it (with Godot's squash), else SizeM.X
+			const double SZ = Row.SizeM.Y * 100.0 * P.Sy / FMath::Max(Size.Z, 1.0);
+			const double SXY = Row.bKeepProportions ? SZ * P.Sxz / FMath::Max(P.Sy, 0.01f)
+				: Row.SizeM.X * 100.0 * P.Sxz / FMath::Max(FMath::Max(Size.X, Size.Y), 1.0);
+			const FVector Ground(P.Pos.X * 100.0, P.Pos.Z * 100.0, P.Pos.Y * 100.0);
+			// the mesh's lowest point on the ground, sunk by SinkM (at scale 1)
+			FVector Loc = Ground + FVector(0.0, 0.0, -B.Min.Z * SZ - Row.SinkM * 100.0 * P.Sy);
+			const FRotator Rot(0.0, -FMath::RadiansToDegrees(P.Yaw), 0.0);
+			if (Row.bCenterOnBounds)
+			{
+				const FVector C = B.GetCenter();
+				Loc -= Rot.RotateVector(FVector(C.X * SXY, C.Y * SXY, 0.0));
+			}
+			const uint64 Key = ((uint64)*KindIndex << 32) | (uint32)M;
+			int32* G = Groups.Find(Key);
+			if (!G)
+			{
+				G = &Groups.Add(Key, T.Props.Add({*KindIndex, M, {}}));
+			}
+			T.Props[*G].Local.Add(FTransform(Rot, Loc - Origin, FVector(SXY, SXY, SZ)));
+		}
+	}
+
 	// ---- StreamRoute ----
 
 	static const double Look[4] = {60.0, 150.0, 280.0, 420.0};
