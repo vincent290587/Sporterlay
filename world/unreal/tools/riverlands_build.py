@@ -707,6 +707,72 @@ def road(info, material):
     log(f"road: {len(pts)} spline points")
 
 
+WATER_DEEP = (0.012, 0.035, 0.04)   # linear: the colour of deep water
+WATER_FADE_CM = 220.0                # depth over which it goes from clear to WATER_OPACITY[1]
+WATER_OPACITY = (0.18, 0.9)
+
+
+def water_material(path):
+    """Translucent water lit per pixel (reflections): clear at the waterline, where the bed and
+    the bank show through, darkening with depth (DepthFade on the scene depth)."""
+    m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    col = node(m, unreal.MaterialExpressionConstant3Vector, -500, 0, constant=unreal.LinearColor(*WATER_DEEP, 1.0))
+    mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(node(m, unreal.MaterialExpressionConstant, -500, 150, r=0.04), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(node(m, unreal.MaterialExpressionConstant, -500, 250, r=1.0), "", unreal.MaterialProperty.MP_SPECULAR)
+    fade = node(m, unreal.MaterialExpressionDepthFade, -700, 400, fade_distance_default=WATER_FADE_CM, opacity_default=1.0)
+    k = node(m, unreal.MaterialExpressionLinearInterpolate, -450, 400, const_a=WATER_OPACITY[0], const_b=WATER_OPACITY[1])
+    wire(m, fade, k, "Alpha")
+    mel.connect_material_property(k, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.recompile_material(m)
+    return m
+
+
+# bridges (riverlands_prep.bridges): timber and stone, UVs in metres
+BRIDGE_WOOD = "3D/Urban_Shanty_Town_Fence_Wood_Modular_01_zglgcaagq/Medium/SM_zglgcaagq_tier_2/Textures/T_zglgcaagq_2k"
+BRIDGE_STONE = "3D/Japanese_Stone_Wall_ud0sdajfa/Medium/ud0sdajfa_tier_2/Textures/T_ud0sdajfa_2K"
+BRIDGE_TILE_M = {"wood": 2.0, "stone": 3.0}
+
+
+def uv_surface_material(path, prefix, tile_m, fallback):
+    """A Megascans B/N/ORM set on the mesh's UVs (metres), tiled every tile_m."""
+    tex = {k: load(f"{MS}/{prefix}_{k}") for k in ("B", "N", "ORM")}
+    if not all(tex.values()):
+        return plain_material(path, fallback, 0.8)
+    m = fresh(path, unreal.Material, unreal.MaterialFactoryNew())
+    uv = node(m, unreal.MaterialExpressionTextureCoordinate, -900, 200, u_tiling=1.0 / tile_m, v_tiling=1.0 / tile_m)
+    outs = {}
+    for k, (y, kind) in {"B": (0, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR),
+                         "N": (300, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL),
+                         "ORM": (600, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)}.items():
+        t = node(m, unreal.MaterialExpressionTextureSample, -600, y, texture=tex[k], sampler_type=kind)
+        wire(m, uv, t, "UVs")
+        outs[k] = t
+    mel.connect_material_property(outs["B"], "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(outs["N"], "RGB", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(outs["ORM"], "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    mel.connect_material_property(outs["ORM"], "G", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(m)
+    return m
+
+
+def bridges(info):
+    name = info.get("bridges")
+    if not name or not os.path.exists(os.path.join(DATA, f"{name}_verts.f32")):
+        return
+    p = lambda s: os.path.join(DATA, f"{name}_{s}")
+    mats = [uv_surface_material(f"{MATS}/M_BridgeWood", BRIDGE_WOOD, BRIDGE_TILE_M["wood"], (0.18, 0.12, 0.07)),
+            uv_surface_material(f"{MATS}/M_BridgeStone", BRIDGE_STONE, BRIDGE_TILE_M["stone"], (0.3, 0.29, 0.27))]
+    mesh = unreal.WorldTools.mesh_from_parts(p("verts.f32"), p("tris.i32"), f"{ASSETS}/SM_Bridges", mats,
+                                             p("normals.f32"), "", p("groups.i32"), 200.0, True, p("uvs.f32"))
+    eal.save_loaded_asset(mesh)
+    a = actors.spawn_actor_from_object(mesh, unreal.Vector(0, 0, 0))
+    a.set_actor_label("Bridges")
+    log("bridges")
+
+
 def water(info, material):
     mesh = unreal.WorldTools.mesh_from_buffers(os.path.join(DATA, info["water_verts"]),
                                               os.path.join(DATA, info["water_tris"]),
@@ -874,7 +940,8 @@ def main():
     far = make_landscape(info["far"], ground, "Landscape_Far")
     paint(far, info["layers"], f"{ASSETS}/Layers", info["far_layers_dir"])
     road(info, road_material(f"{MATS}/M_Road", info["road_half_width_m"], info["road_shoulder_m"]))
-    water(info, plain_material(f"{MATS}/M_Water", (0.01, 0.03, 0.04), 0.03, 1.0))
+    water(info, water_material(f"{MATS}/M_Water"))
+    bridges(info)
     trees(info)
     props(info)
     levels.save_current_level()

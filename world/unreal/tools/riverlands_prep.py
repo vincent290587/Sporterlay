@@ -274,7 +274,53 @@ def carve_road(h, xs, road, half_width):
     return h * t + (best_h - ROAD_SURFACE) * (1 - t), any_d
 
 
-def layers(xs, meta, ex, h, road_dist, seed):
+BED_DEPTH = (0.8, 3.0)   # m: a river's bed under its surface, from Godot's catchment rule (lakes: deepest)
+BED_SHELF_M = 2.5        # sigma (m) of the slope from the waterline down to the full depth
+
+
+def fill_levels(water, passes):
+    """The water level carried out from wet cells over `passes` dry cells (2: the 10 m the sheet reaches under the banks) (the mean of the wet
+    neighbours), so it can be sampled up to and past the shore without the NaN edge."""
+    lvl = water.copy()
+    for _ in range(passes):
+        dry = np.isnan(lvl)
+        if not dry.any():
+            break
+        p = np.pad(lvl, 1, constant_values=np.nan)
+        stack = np.stack([p[1 + dj:1 + dj + lvl.shape[0], 1 + di:1 + di + lvl.shape[1]]
+                          for dj in (-1, 0, 1) for di in (-1, 0, 1) if dj or di])
+        cnt = (~np.isnan(stack)).sum(0)
+        mean = np.nan_to_num(stack).sum(0) / np.maximum(cnt, 1)
+        take = dry & (cnt > 0)
+        lvl[take] = mean[take]
+    return lvl
+
+
+def carve_beds(h, xs, ex, meta):
+    """Godot's beds are 0.8-3.5 m deep per 5 m cell, but softened and resampled to 1 m they end
+    up a few dm under the water, so the ground (and its grass) showed through. Cut a bed again
+    at 1 m under the water sheet: from the waterline it slopes down over a few metres to the
+    depth Godot gives the river (by its catchment). The shoreline doesn't move. Returns the new
+    heights, the water level at 1 m (NaN where dry) and how far under water the ground is."""
+    na, half, a_step = meta["na"], meta["half"], meta["a_step"]
+    water = grid(ex / "water.f32", na)
+    lvl = bilinear(np.nan_to_num(fill_levels(water, 2), nan=-1e9), -half, a_step, xs, xs)
+    acc = grid(ex / "maps" / "acc.f32", na)
+    depth5 = np.where(np.isnan(water), 0.0,
+                      np.clip(BED_DEPTH[0] + 0.5 * np.log(np.maximum(acc, meta["river_acc"]) / meta["river_acc"]),
+                              *BED_DEPTH))
+    depth = bilinear(depth5, -half, a_step, xs, xs)
+    wet = (h < lvl - 0.02) & (lvl > -1e8)
+    inner = gaussian(wet.astype(np.float64), BED_SHELF_M) * wet
+    cut = np.maximum(depth, BED_DEPTH[0]) * smoothstep(0.45, 0.95, inner)
+    out = np.where(wet, np.minimum(h, lvl - cut), h)
+    under = np.where(lvl > -1e8, lvl - out, -1e9)
+    lvl[lvl < -1e8] = np.nan
+    print(f"river beds: {wet.sum() / 1e6:.2f} km² under water, cut up to {(h - out).max():.1f} m")
+    return out, lvl, under
+
+
+def layers(xs, meta, ex, h, road_dist, seed, under=None):
     """Paint-layer weights (0..1, summing to 1) on the core grid."""
     half, a_step = meta["half"], meta["a_step"]
     m = lambda name: bilinear(grid(ex / "maps" / f"{name}.f32", meta["na"]), -half, a_step, xs, xs)
@@ -302,7 +348,10 @@ def layers(xs, meta, ex, h, road_dist, seed):
     snow = smoothstep(SNOW - 40.0, SNOW + 20.0, h + 60.0 * patch) * smoothstep(0.55, 0.72, ny)
 
     # each layer covers what's below it in this order: later wins
-    order = [("Forest", forest), ("Heath", heath), ("Wet", wet), ("Scree", scree),
+    # river and lake beds: gravel (Scree has no grass type) from just under the waterline,
+    # so no grass stands up through the water
+    bed = smoothstep(0.0, 0.25, under) if under is not None else np.zeros(h.shape)
+    order = [("Forest", forest), ("Heath", heath), ("Wet", wet), ("Scree", np.maximum(scree, bed)),
              ("Rock", rock), ("Snow", snow), ("Dirt", dirt)]
     w = {"Grass": np.ones(h.shape)}
     for name, a in order:
@@ -345,6 +394,113 @@ def to_u8_weights(w):
         big = max((k for k in out if k != "Grass"), key=lambda k: out[k].sum())
         out[big] = np.clip(out[big] - np.maximum(over, 0), 0, 255)
     return {k: v.astype(np.uint8) for k, v in out.items()}
+
+
+# bridges (m): the deck reaches past the road's shoulders, timber stringers under its edges,
+# a kerb and a two-rail railing on posts each side, stone piers down into the river bed
+BRIDGE_HALF = 4.2          # deck half width (the ribbon with its shoulders is ~3.8)
+BRIDGE_DECK = (-0.45, -0.04)   # under the road surface
+BRIDGE_POST_EVERY = 2      # road points (2 m apart) between railing posts
+BRIDGE_PIER_EVERY = 6      # road points between piers
+BRIDGE_PIER_CLEAR = 1.5    # a pier only where the ground is this far under the stringers
+
+
+def _box_faces(c, ax, ay, az, hx, hy, hz):
+    """A box centred at c with half extents along the orthonormal axes ax, ay, az: 6 quads as
+    (4 corners, outward normal, (u axis, v axis) half extents for UVs)."""
+    out = []
+    for n, a, b, ha, hb, hn in ((ax, ay, az, hy, hz, hx), (-ax, az, ay, hz, hy, hx),
+                                (ay, az, ax, hz, hx, hy), (-ay, ax, az, hx, hz, hy),
+                                (az, ax, ay, hx, hy, hz), (-az, ay, ax, hy, hx, hz)):
+        f = c + n * hn
+        out.append(([f - a * ha - b * hb, f + a * ha - b * hb, f + a * ha + b * hb, f - a * ha + b * hb], n, ha, hb))
+    return out
+
+
+class MeshOut:
+    """Quads into vertex/normal/UV/triangle buffers, in Unreal axes (cm), one material group
+    per quad. UVs are in metres (the material tiles them)."""
+
+    def __init__(self):
+        self.v, self.n, self.uv, self.t, self.g = [], [], [], [], []
+
+    def quad(self, pts, normal, uvs, group):
+        b = len(self.v)
+        for p, uv in zip(pts, uvs):
+            self.v.append(p)
+            self.n.append(normal)
+            self.uv.append(uv)
+        for tri in ((b, b + 1, b + 2), (b, b + 2, b + 3)):
+            a, c, d = (np.asarray(self.v[k]) for k in tri)
+            # Unreal's front face: the cross product of the edges along the outward normal
+            self.t.append(tri if np.dot(np.cross(c - a, d - a), normal) > 0 else (tri[0], tri[2], tri[1]))
+            self.g.append(group)
+
+    def box(self, c, ax, ay, az, hx, hy, hz, group):
+        for corners, n, ha, hb in _box_faces(c, ax, ay, az, hx, hy, hz):
+            self.quad([q * 100.0 for q in corners], n,
+                      [(-ha, -hb), (ha, -hb), (ha, hb), (-ha, hb)], group)
+
+    def write(self, out, name):
+        np.asarray(self.v, "<f4").tofile(out / f"{name}_verts.f32")
+        np.asarray(self.n, "<f4").tofile(out / f"{name}_normals.f32")
+        np.asarray(self.uv, "<f4").tofile(out / f"{name}_uvs.f32")
+        np.asarray(self.t, "<i4").tofile(out / f"{name}_tris.i32")
+        np.asarray(self.g, "<i4").tofile(out / f"{name}_groups.i32")
+        return len(self.v), len(self.t)
+
+
+def bridges(out, road, h, xs):
+    """The road's bridges (the Bridge flag from Godot) as one mesh, material group 0 timber,
+    1 stone. Built per 2 m road step: each piece is a box from one point to the next, in the
+    frame of that step (along, right, up), so the deck follows the road's curve and grade."""
+    flag = road[:, 3] > 0
+    n = len(road)
+    P = np.stack([road[:, 0], road[:, 2], road[:, 1]], 1)   # Unreal axes, m
+    up = np.array([0.0, 0.0, 1.0])
+    mesh = MeshOut()
+    runs = 0
+    ground = lambda x, y: float(sample_core(h, xs, np.array([x]), np.array([y]))[0])
+    for m in range(n):
+        if not flag[m]:
+            continue
+        m2 = (m + 1) % n
+        start = not flag[(m - 1) % n]
+        runs += start
+        a, b = P[m], P[m2]
+        d = b - a
+        along = d / max(np.linalg.norm(d), 1e-6)
+        right = np.cross(up, along)
+        right /= max(np.linalg.norm(right), 1e-6)
+        vup = np.cross(along, right)
+        flat = np.cross(right, up)   # along, level: posts and piers stand plumb
+        mid = (a + b) / 2
+        half_len = np.linalg.norm(d) / 2 + 0.02   # a hair of overlap: no cracks at the joints
+        if flag[m2]:
+            # deck, stringers, kerbs, rails
+            dz = (BRIDGE_DECK[0] + BRIDGE_DECK[1]) / 2
+            mesh.box(mid + vup * dz, along, right, vup, half_len, BRIDGE_HALF, (BRIDGE_DECK[1] - BRIDGE_DECK[0]) / 2, 0)
+            for sgn in (-1.0, 1.0):
+                side = right * sgn
+                mesh.box(mid + side * (BRIDGE_HALF - 0.25) + vup * -0.75, along, right, vup, half_len, 0.18, 0.3, 0)
+                mesh.box(mid + side * (BRIDGE_HALF - 0.15) + vup * 0.08, along, right, vup, half_len, 0.15, 0.12, 0)
+                for z, hz in ((1.05, 0.06), (0.58, 0.05)):
+                    mesh.box(mid + side * (BRIDGE_HALF - 0.12) + vup * z, along, right, vup, half_len, 0.06, hz, 0)
+        if flag[m2] and (start or m % BRIDGE_POST_EVERY == 0 or not flag[(m + 2) % n]):
+            q = a if start or m % BRIDGE_POST_EVERY == 0 else b
+            for sgn in (-1.0, 1.0):
+                mesh.box(q + right * sgn * (BRIDGE_HALF - 0.12) + up * 0.62, flat, right, up, 0.08, 0.08, 0.55, 0)
+        # stone piers, and an abutment at each end, where the ground is well under the stringers
+        if m % BRIDGE_PIER_EVERY == 0 or start or not flag[m2]:
+            top = a[2] - 1.0
+            low = min(ground(*(a + right * k * (BRIDGE_HALF - 0.6))[:2]) for k in (-1, 0, 1))
+            if low < top - BRIDGE_PIER_CLEAR or start or not flag[m2]:
+                bottom = low - 1.0
+                if bottom < top:
+                    mesh.box(np.array([a[0], a[1], (top + bottom) / 2]), flat, right, up,
+                             0.6 if not (start or not flag[m2]) else 1.2, BRIDGE_HALF - 0.3, (top - bottom) / 2, 1)
+    nv, nt = mesh.write(out, "bridges")
+    print(f"bridges: {runs} spans, {nt} triangles")
 
 
 ROAD_SHOULDER = 1.2   # m of shoulder each side, where asphalt gives way to dirt and fades out
@@ -763,6 +919,7 @@ def main():
     h = add_relief(h, xs, dw, road_d, seed)
     print("road")
     h, road_dist = carve_road(h, xs, road, meta["road_half_width"])
+    h, _, under = carve_beds(h, xs, ex, meta)
 
     print("far land")
     far_half = (FAR_N - 1) * FAR_STEP / 2.0
@@ -785,7 +942,8 @@ def main():
     png(out / "far_height.png", to_u16(hf, zmin, zmax), 16)
 
     print("paint layers")
-    weights = layers(xs, meta, ex, h, road_dist, seed)
+    weights = layers(xs, meta, ex, h, road_dist, seed, under)
+    del under
 
     # road (cm, Unreal axes), surface heights from Godot; bridge flag kept
     with open(out / "road.csv", "w") as f:
@@ -794,6 +952,7 @@ def main():
             f.write(f"{x * 100:.1f},{z * 100:.1f},{y * 100:.1f},{int(b)}\n")
 
     road_ribbon(out, road, meta["road_half_width"], h, xs)
+    bridges(out, road, h, xs)
     grass_clumps(out, seed)
 
     # trees on the final 1 m ground
@@ -864,7 +1023,7 @@ def main():
         "road_shoulder_m": ROAD_SHOULDER,
         "grass_clumps": {k: [f"grass_{k}_verts.f32", f"grass_{k}_tris.i32", f"grass_{k}_uvs.f32"] for k in GRASS_KINDS}, "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
         "trees": "trees.csv", "tree_count": int(len(trees)), "props": "props.csv",
-        "water_verts": "water_verts.f32", "water_tris": "water_tris.i32",
+        "water_verts": "water_verts.f32", "water_tris": "water_tris.i32", "bridges": "bridges",
         "sun_pitch": meta["sun_pitch"], "sun_yaw": meta["sun_yaw"],
         "sun_dir_unreal": [meta["sun_dir"][0], meta["sun_dir"][2], meta["sun_dir"][1]],
     }

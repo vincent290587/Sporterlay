@@ -68,6 +68,13 @@ recolours their leaves (`AUTUMN_LEAVES`): the PVE leaf material greyed (`BaseCol
 Leaves` is saturation, brightness, gamma), then tinted, with a saturated glow through the
 leaves so trees against the sun stay gold instead of brown. Birches are gold, twisted trees red.
 
+Water: prep cuts the river and lake beds again at 1 m (`carve_beds()`: from the waterline down
+over a few metres to Godot's depth for that catchment, 0.8-3 m; the shoreline stays put) and
+paints them with Scree, which has no grass. The water is translucent, clear at the shore and
+dark with depth (`water_material()`). Bridges (`bridges()` in both scripts) are built along the
+road where Godot flags one: a timber deck, stringers, kerbs and railings that follow the road's
+curve, stone piers every 12 m where the ground is well below, and stone abutments at the ends.
+
 ## Transylvania
 
 The Godot world's dusk ride to the vampire's castle (`world/godot/scripts/worlds/transylvania`),
