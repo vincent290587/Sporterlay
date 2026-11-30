@@ -12,7 +12,8 @@ public class SporterlayWorld : ModuleRules
 		});
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.Add("UnrealEd");
+			// RHI: WorldTools reads GMaxRHIShaderPlatform (material error checks).
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "RHI" });
 		}
 	}
 }
