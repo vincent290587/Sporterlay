@@ -32,7 +32,7 @@ from .ride import Ride
 from .settings import Settings, config_dir
 from .summary import summarize
 from .webscreen import WebScreen, ride_state, workout_key, workout_payload
-from .world import WORLDS, WorldLink, WorldProcess, is_unreal, program_for
+from .world import WORLDS, WorldLink, WorldProcess, is_unreal, program_for, switch_engine, worlds_for
 from .sources import AntSource, DemoSource
 from .workout import parse_zwo
 from .workoutdb import load_workout_db
@@ -1287,9 +1287,14 @@ class App:
                 self.start_world, enabled=program is not None, menu=vm)
         act("Send power to the virtual world", self.toggle_world, checked=s.world, menu=vm)
         vm.addSeparator()
+        em = vm.addMenu(f"Engine: {'Unreal' if unreal else 'Godot'}")
+        grp = QActionGroup(em)
+        for name, u in (("Godot", False), ("Unreal", True)):
+            grp.addAction(act(name, lambda u=u: self.set_world("world_name", switch_engine(s.world_name, u)),
+                              checked=unreal == u, menu=em))
         wm = vm.addMenu(f"World: {label}")
         grp = QActionGroup(wm)
-        for key, name in WORLDS.items():
+        for key, name in worlds_for(unreal).items():
             grp.addAction(act(name, lambda key=key: self.set_world("world_name", key),
                               checked=s.world_name == key, menu=wm))
         sm = vm.addMenu(f"Seed: {s.world_seed}")
@@ -1300,10 +1305,9 @@ class App:
         sm.addSeparator()
         act("Random seed", lambda: self.set_world("world_seed", random.randint(11, 9999)), menu=sm)
         vm.addSeparator()
-        act("Choose the Unreal program…" if unreal else "Choose the world program…", self.choose_world_program, menu=vm)
         info = self.world_proc.status if running and self.world_proc.status else (
-            str(program) if program else ("Unreal not found: choose UnrealEditor or the packaged world" if unreal
-                                          else "World program not found: choose the exe or Godot"))
+            str(program) if program else ("Unreal not found (install the engine with the Epic launcher)" if unreal
+                                          else "Godot not found (put a Godot 4 binary in Downloads or C:\\Tools\\Godot)"))
         act(info, lambda: None, enabled=False, menu=vm)
 
     def start_world(self):
@@ -1324,15 +1328,6 @@ class App:
         self._set(key, value)
         if self.world_proc.running:
             self.start_world()   # restart with the new world / seed
-
-    def choose_world_program(self):
-        key = "world_unreal_program" if is_unreal(self.settings.world_name) else "world_program"
-        title = ("Choose UnrealEditor or the packaged Unreal world" if key == "world_unreal_program"
-                 else "Choose SporterlayWorld.exe or a Godot 4 binary")
-        start = getattr(self.settings, key) or str(Path.home())
-        path, _ = QFileDialog.getOpenFileName(None, title, start, "Programs (*.exe);;All files (*)")
-        if path:
-            self._set(key, path)
 
     def _toggle_upload(self):
         self._toggle("icu_auto_upload")
