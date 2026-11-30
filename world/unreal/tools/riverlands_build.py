@@ -786,6 +786,16 @@ def bridges(info):
     a = actors.spawn_actor_from_object(mesh, unreal.Vector(0, 0, 0))
     a.set_actor_label("Bridges")
     log("bridges")
+    # the roadside fences, in the beams' timber
+    f = info.get("fences")
+    if f and os.path.exists(os.path.join(DATA, f"{f}_verts.f32")):
+        q = lambda s_: os.path.join(DATA, f"{f}_{s_}")
+        mesh = unreal.WorldTools.mesh_from_parts(q("verts.f32"), q("tris.i32"), f"{ASSETS}/SM_Fences", [mats[2]],
+                                                 q("normals.f32"), "", q("groups.i32"), 200.0, True, q("uvs.f32"))
+        eal.save_loaded_asset(mesh)
+        a = actors.spawn_actor_from_object(mesh, unreal.Vector(0, 0, 0))
+        a.set_actor_label("Fences")
+        log("fences")
 
 
 def water(info, material):

@@ -508,6 +508,29 @@ def bridges(out, road, h, xs):
     print(f"bridges: {runs} spans, {nt} triangles")
 
 
+TIMBER_FENCES = []   # (start, end) bays (x, z, ground), Godot axes, from roadside_props
+
+
+def timber_fences(out):
+    """The roadside fences as one mesh in the bridges' beam timber: a post at each end of a
+    bay, two rails between them following the ground."""
+    up = np.array([0.0, 0.0, 1.0])
+    mesh = MeshOut()
+    for (x0, z0, g0), (x1, z1, g1) in TIMBER_FENCES:
+        a, b = np.array([x0, z0, g0]), np.array([x1, z1, g1])   # Unreal axes, m
+        d = b - a
+        flat = np.array([d[0], d[1], 0.0]) / max(np.hypot(d[0], d[1]), 1e-6)
+        right = np.cross(up, flat)
+        along = d / max(np.linalg.norm(d), 1e-6)
+        vup = np.cross(along, right)
+        for p in (a, b):
+            mesh.box(p + up * 0.5, flat, right, up, 0.07, 0.07, 0.65, 0)
+        for z in (0.5, 0.95):
+            mesh.box((a + b) / 2 + up * z + right * 0.09, along, right, vup, np.linalg.norm(d) / 2 + 0.05, 0.03, 0.06, 0)
+    mesh.write(out, "fences")
+    print(f"timber fences: {len(TIMBER_FENCES)} bays")
+
+
 ROAD_SHOULDER = 1.2   # m of shoulder each side, where asphalt gives way to dirt and fades out
 SHOULDER_DROP = 0.03  # m the inner shoulder sits under the road surface
 DRAPE = 0.04          # m the shoulder's outer half sits over the ground
@@ -697,7 +720,7 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
             wall = rng.random() < 0.18
             off = half_width + FENCE_OFFSET + (0.3 if wall else 0.0)
             line = np.stack([base[i:j, 0] + normal[i:j, 0] * side * off, base[i:j, 2] + normal[i:j, 1] * side * off], 1)
-            shanty = not wall and rng.random() < SHANTY_SHARE
+            shanty = False   # the plank fence scan is gone too: every fence is timber (TIMBER_FENCES)
             # cut the offset line into pieces: equal ones, or the plank fence's mixed panels
             d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
             if shanty:
@@ -711,7 +734,10 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
                 marks = np.arange(0, d[-1] - piece, piece)
                 lens = np.full(len(marks), piece)
                 variant = np.zeros(len(marks), int)
-            if wall:   # one long wall repeats its scan visibly: only a short stretch of 2-4 sections
+            if wall or not shanty:
+                # short stretches only: a long wall repeats its scan visibly, and the long fences
+                # (dark scans, seen in their own shade from the road) read as black barriers. A
+                # fence is 2-4 bays of timber now (TIMBER_FENCES), the wall 2-4 sections
                 n = int(rng.integers(2, 5))
                 start = int(rng.integers(0, max(1, len(marks) - n)))
                 marks, lens, variant = marks[start:start + n], lens[start:start + n], variant[start:start + n]
@@ -733,12 +759,16 @@ def roadside_props(road, h, xs, road_dist, w, water_lvl, tree_xz, half_width, se
                     rows.append((mx[k], mz[k], s["ground"][k], "wall0", k_, yaw))
                     rows.append((mx[k], mz[k], s["ground"][k], "wall0", k_, yaw + 180.0))
                 elif shanty:
+                    # one-sided like the wall, and it showed its black back to the road: a
+                    # second panel turned round, pivot at the other end, backs onto it
                     g0 = sample(np.array([px[k]]), np.array([pz[k]]))["ground"][0]
+                    g1 = sample(np.array([qx[k]]), np.array([qz[k]]))["ground"][0]
                     rows.append((px[k], pz[k], g0, f"planks{variant[k]}", 1.0, yaw))
+                    rows.append((qx[k], qz[k], g1, f"planks{variant[k]}", 1.0, yaw + 180.0))
                 else:
                     g0 = sample(np.array([px[k]]), np.array([pz[k]]))["ground"][0]
-                    rows.append((px[k], pz[k], g0, "fence_rail0", 1.0, yaw))
-                    rows.append((px[k], pz[k], g0, "fence_post0", 1.0, yaw))
+                    g1 = sample(np.array([qx[k]]), np.array([qz[k]]))["ground"][0]
+                    TIMBER_FENCES.append(((px[k], pz[k], g0), (qx[k], qz[k], g1)))
             for k in range(len(marks)):
                 occ[(int(math.floor(mx[k])), int(math.floor(mz[k])))] = 1.0
         i = j
@@ -991,6 +1021,7 @@ def main():
         f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")
         for x, z, y, kind, k, a in props:
             f.write(f"{x * 100:.0f},{z * 100:.0f},{y * 100:.0f},{kind},{k:.3f},0,{a:.0f}\n")
+    timber_fences(out)
     counts = {}
     for p in props:
         k = p[3].rstrip("0123456789")
@@ -1028,7 +1059,7 @@ def main():
         "road_shoulder_m": ROAD_SHOULDER,
         "grass_clumps": {k: [f"grass_{k}_verts.f32", f"grass_{k}_tris.i32", f"grass_{k}_uvs.f32"] for k in GRASS_KINDS}, "road_half_width_m": meta["road_half_width"], "road_length_m": meta["road_length"],
         "trees": "trees.csv", "tree_count": int(len(trees)), "props": "props.csv",
-        "water_verts": "water_verts.f32", "water_tris": "water_tris.i32", "bridges": "bridges",
+        "water_verts": "water_verts.f32", "water_tris": "water_tris.i32", "bridges": "bridges", "fences": "fences",
         "sun_pitch": meta["sun_pitch"], "sun_yaw": meta["sun_yaw"],
         "sun_dir_unreal": [meta["sun_dir"][0], meta["sun_dir"][2], meta["sun_dir"][1]],
     }

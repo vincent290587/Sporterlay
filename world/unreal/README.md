@@ -73,7 +73,9 @@ over a few metres to Godot's depth for that catchment, 0.8-3 m; the shoreline st
 paints them with the Bed layer (river bank rocks, no grass). The water is translucent, clear at the shore and
 dark with depth (`water_material()`). Bridges (`bridges()` in both scripts) are built along the
 road where Godot flags one: a timber deck, stringers, kerbs and railings that follow the road's
-curve, stone piers every 12 m where the ground is well below, and stone abutments at the ends.
+curve, stone piers every 12 m where the ground is well below, and stone abutments at the ends. The
+roadside fences are short (2-4 bays of posts and two rails) in the same timber (`timber_fences()`):
+the long scanned fences were dark wood seen in their own shade, black barriers from the road.
 
 ## Transylvania
 
