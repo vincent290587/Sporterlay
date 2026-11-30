@@ -8,7 +8,7 @@ public class SporterlayWorld : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore",
 			"Sockets", "Networking", "Json", "XmlParser",
-			"MeshDescription", "StaticMeshDescription",
+			"MeshDescription", "StaticMeshDescription", "ProceduralMeshComponent",
 		});
 		if (Target.bBuildEditor)
 		{

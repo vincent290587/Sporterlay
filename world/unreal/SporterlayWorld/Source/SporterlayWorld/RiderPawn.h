@@ -9,6 +9,7 @@
 #include "RiderPawn.generated.h"
 
 class ARideRoute;
+class IRideTrack;
 class UCameraComponent;
 class USporterlayLink;
 
@@ -23,9 +24,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Rider")
 	TObjectPtr<UCameraComponent> Camera;
 
-	// Route to ride; the first one in the level when empty.
+	// Route to ride; when empty, the first RideRoute in the level, else the first other
+	// actor that is a RideTrack (the Endless world).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rider")
 	TObjectPtr<ARideRoute> Route;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> TrackActor;
 
 	// --- physics (Config: [/Script/SporterlayWorld.RiderPawn] in DefaultGame.ini) ---
 	UPROPERTY(EditAnywhere, Config, Category = "Rider|Physics", meta = (Units = "kg"))
@@ -66,7 +71,10 @@ public:
 	float GetGrade() const { return Grade; }
 
 	UFUNCTION(BlueprintPure, Category = "Rider")
-	float GetDistanceKm() const { return Odometer / 100000.0f; }
+	float GetDistanceKm() const { return (float)(Odometer / 100000.0); }
+
+	// cm along the road (where the camera is)
+	double GetRoadDistance() const { return Distance; }
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -93,8 +101,9 @@ private:
 
 	TWeakObjectPtr<USporterlayLink> Link;
 	float Speed = 0.0f;     // m/s
-	float Distance = 0.0f;  // cm along the route (wraps on a loop)
-	float Odometer = 0.0f;  // cm ridden
+	IRideTrack* Track = nullptr;
+	double Distance = 0.0;  // cm along the route (wraps on a loop)
+	double Odometer = 0.0;  // cm ridden
 	float Grade = 0.0f;     // %, smoothed
 	bool bPlaced = false;
 	double LastMark = -1.0e9;

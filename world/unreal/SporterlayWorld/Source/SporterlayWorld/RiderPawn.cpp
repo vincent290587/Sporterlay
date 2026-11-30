@@ -15,6 +15,7 @@
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
 #include "RideRoute.h"
+#include "RideTrack.h"
 #include "SporterlayLink.h"
 
 namespace
@@ -58,6 +59,19 @@ void ARiderPawn::BeginPlay()
 			Route = *It;
 		}
 	}
+	TrackActor = Route;
+	if (!TrackActor)
+	{
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			if (It->Implements<URideTrack>())
+			{
+				TrackActor = *It;
+				break;
+			}
+		}
+	}
+	Track = Cast<IRideTrack>(TrackActor);
 }
 
 void ARiderPawn::Integrate(float Watts, float Dt)
@@ -78,8 +92,8 @@ void ARiderPawn::Integrate(float Watts, float Dt)
 
 void ARiderPawn::Place(float Dt)
 {
-	const FVector Ground = Route->LocationAt(Distance) + Route->RightAt(Distance) * LaneOffset;
-	const FVector AheadGround = Route->LocationAt(Distance + LookAhead) + Route->RightAt(Distance + LookAhead) * LaneOffset;
+	const FVector Ground = Track->TrackLocationAt(Distance) + Track->TrackRightAt(Distance) * LaneOffset;
+	const FVector AheadGround = Track->TrackLocationAt(Distance + LookAhead) + Track->TrackRightAt(Distance + LookAhead) * LaneOffset;
 	const FVector Eye = Ground + FVector(0.0f, 0.0f, EyeHeight);
 	FRotator Look = (AheadGround - Ground).Rotation();
 	Look.Roll = 0.0f;
@@ -92,7 +106,7 @@ void ARiderPawn::Place(float Dt)
 void ARiderPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!Route)
+	if (!Track)
 	{
 		if (bShowDebugText && GEngine)
 		{
@@ -104,7 +118,7 @@ void ARiderPawn::Tick(float DeltaSeconds)
 	const float Watts = L && L->IsConnected() ? L->GetPower() : ManualPower;
 
 	// grade follows the road with ~1 s lag, so a kink in the spline isn't a jolt
-	const float TargetGrade = FMath::Clamp(Route->GradeAt(Distance), -25.0f, 25.0f);
+	const float TargetGrade = FMath::Clamp(Track->TrackGradeAt(Distance), -25.0f, 25.0f);
 	Grade = FMath::FInterpTo(Grade, TargetGrade, DeltaSeconds, 1.0f);
 
 	// fixed sub-steps: frame time varies a lot, the integration shouldn't
@@ -117,8 +131,8 @@ void ARiderPawn::Tick(float DeltaSeconds)
 		Odometer += Speed * 100.0f * Dt;
 		Left -= Dt;
 	}
-	const float RouteLength = Route->Length();
-	Distance = Route->WrapDistance(Distance);
+	const double RouteLength = Track->TrackLength();
+	Distance = Track->WrapTrackDistance(Distance);
 	if (Distance >= RouteLength && RouteLength > 0.0f)  // end of an open route
 	{
 		Speed = 0.0f;
@@ -168,11 +182,11 @@ void ARiderPawn::Mark()
 	FScreenshotRequest::RequestScreenshot(Png, false, false);
 	const FString Map = GetWorld()->GetOutermost()->GetName().Replace(TEXT("/Temp/Autosaves"), TEXT(""))
 		.Replace(TEXT("UEDPIE_0_"), TEXT(""));
-	const float At = Distance / 100.0f;
+	const float At = (float)(Distance / 100.0);
 	const FString Base = FString::Printf(TEXT("UnrealEditor SporterlayWorld.uproject %s -game -windowed -ResX=1920 -ResY=1080"), *Map);
 	const FString Lines = FString::Printf(
 		TEXT("%s  %s at %.0f m (odometer %.2f km), %.1f km/h, %.0f fps\n  screenshot  %s\n  ride view   %s -at=%.0f -shot=out.png\n\n"),
-		*Stamp, *Map, At, Odometer / 100000.0f, Speed * 3.6f, 1.0f / FMath::Max(GetWorld()->GetDeltaSeconds(), 1e-4f),
+		*Stamp, *Map, At, Odometer / 100000.0, Speed * 3.6f, 1.0f / FMath::Max(GetWorld()->GetDeltaSeconds(), 1e-4f),
 		*Png, *Base, At);
 	FFileHelper::SaveStringToFile(Lines, *(Dir / TEXT("marks.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 		&IFileManager::Get(), FILEWRITE_Append);
@@ -194,7 +208,7 @@ void ARiderPawn::CommandLineTick(float DeltaSeconds)
 		else if (ShotState >= 1 && ++ShotState > 5)   // a few frames for the capture to land
 		{
 			UE_LOG(LogTemp, Display, TEXT("Screenshot saved to %s at %.0f m along the route (%.0f m ridden)"),
-				*ShotPath, Distance / 100.0f, Odometer / 100.0f);
+				*ShotPath, Distance / 100.0, Odometer / 100.0);
 			FPlatformMisc::RequestExit(false);
 		}
 	}
