@@ -43,6 +43,10 @@ Sporterlay ──UDP 127.0.0.1:47810, 4 Hz──▶ USporterlayLink ──▶ AR
 
 On Linux, `--demo` Sporterlay sends demo power too.
 
+**Space** or **M** (or the *Mark this spot* Click button in Sporterlay) marks the spot to fix
+later, like the Godot world: a screenshot in `SporterlayWorld/Saved/Marks/` and a line in its
+`marks.txt` with the map, the distance and the command line that rides back to it (`-at=`).
+
 ## Tuning
 
 `Config/DefaultGame.ini`, `[/Script/SporterlayWorld.RiderPawn]`: `TotalMassKg` (rider +

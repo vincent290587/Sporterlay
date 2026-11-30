@@ -79,6 +79,16 @@ void USporterlayLink::Tick(float DeltaTime)
 		{
 			Power = FMath::Clamp(static_cast<float>(Watts), 0.0f, 3000.0f);
 			LastReceived = FPlatformTime::Seconds();
+			double Mark = 0.0;
+			if (Json->TryGetNumberField(TEXT("mark"), Mark))
+			{
+				const int32 M = static_cast<int32>(Mark);
+				if (MarkSeen >= 0 && M > MarkSeen)
+				{
+					MarksPending += M - MarkSeen;
+				}
+				MarkSeen = M;   // also the baseline, and a reset when Sporterlay restarts
+			}
 		}
 	}
 }

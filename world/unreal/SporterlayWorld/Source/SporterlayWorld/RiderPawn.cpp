@@ -4,7 +4,13 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "InputCoreTypes.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
@@ -120,6 +126,18 @@ void ARiderPawn::Tick(float DeltaSeconds)
 	Place(DeltaSeconds);
 	CommandLineTick(DeltaSeconds);
 
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	int32 Marks = Link.IsValid() ? Link->TakeMarks() : 0;
+	if (PC && (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::M)))
+	{
+		++Marks;
+	}
+	if (Marks > 0)
+	{
+		Mark();
+	}
+	FlashLeft -= DeltaSeconds;
+
 	if (bShowDebugText && GEngine)
 	{
 		const FString Status = !L ? TEXT("no link")
@@ -127,7 +145,40 @@ void ARiderPawn::Tick(float DeltaSeconds)
 			: L->IsConnected() ? TEXT("Sporterlay") : TEXT("waiting for Sporterlay (tray > Extras > Send power to the virtual world)");
 		GEngine->AddOnScreenDebugMessage(1, 0.0f, FColor::White, FString::Printf(
 			TEXT("%.0f W   %.1f km/h   %+.1f %%   %.2f km   [%s]"), Watts, Speed * 3.6f, Grade, GetDistanceKm(), *Status));
+		if (FlashLeft > 0.0f)
+		{
+			GEngine->AddOnScreenDebugMessage(2, 0.0f, FColor::Yellow, Flash);
+		}
 	}
+}
+
+void ARiderPawn::Mark()
+{
+	// presses within 2 s count once (a key held or hit twice by mistake)
+	const double Now = FPlatformTime::Seconds();
+	if (Now - LastMark < 2.0)
+	{
+		return;
+	}
+	LastMark = Now;
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Marks"));
+	FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*Dir);
+	const FString Stamp = FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"));
+	const FString Png = Dir / Stamp + TEXT(".png");
+	FScreenshotRequest::RequestScreenshot(Png, false, false);
+	const FString Map = GetWorld()->GetOutermost()->GetName().Replace(TEXT("/Temp/Autosaves"), TEXT(""))
+		.Replace(TEXT("UEDPIE_0_"), TEXT(""));
+	const float At = Distance / 100.0f;
+	const FString Base = FString::Printf(TEXT("UnrealEditor SporterlayWorld.uproject %s -game -windowed -ResX=1920 -ResY=1080"), *Map);
+	const FString Lines = FString::Printf(
+		TEXT("%s  %s at %.0f m (odometer %.2f km), %.1f km/h, %.0f fps\n  screenshot  %s\n  ride view   %s -at=%.0f -shot=out.png\n\n"),
+		*Stamp, *Map, At, Odometer / 100000.0f, Speed * 3.6f, 1.0f / FMath::Max(GetWorld()->GetDeltaSeconds(), 1e-4f),
+		*Png, *Base, At);
+	FFileHelper::SaveStringToFile(Lines, *(Dir / TEXT("marks.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+		&IFileManager::Get(), FILEWRITE_Append);
+	UE_LOG(LogTemp, Display, TEXT("Marked %s at %.0f m: %s"), *Map, At, *Png);
+	Flash = FString::Printf(TEXT("Marked %.2f km for later"), At / 1000.0f);
+	FlashLeft = 3.0f;
 }
 
 void ARiderPawn::CommandLineTick(float DeltaSeconds)

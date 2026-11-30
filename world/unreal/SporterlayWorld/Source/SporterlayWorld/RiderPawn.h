@@ -71,6 +71,11 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	// Space or M (or Sporterlay's "Mark this spot" Click button): a screenshot and a line in
+	// <project>/Saved/Marks/marks.txt with the map, the distance and a command line that comes
+	// back to the spot, like the Godot world's marks.
+	void Mark();
+
 	// Command line (like the Godot world's): -at=1500 start that many m along the route,
 	// -power=200 fixed W while Sporterlay is quiet, -shot=path.png save a screenshot after
 	// -shotdelay=10 s (shaders, Lumen and streaming settle) and quit, -bench=40 ride that
@@ -92,6 +97,9 @@ private:
 	float Odometer = 0.0f;  // cm ridden
 	float Grade = 0.0f;     // %, smoothed
 	bool bPlaced = false;
+	double LastMark = -1.0e9;
+	FString Flash;
+	float FlashLeft = 0.0f;
 
 	void Integrate(float Watts, float Dt);
 	void Place(float Dt);
