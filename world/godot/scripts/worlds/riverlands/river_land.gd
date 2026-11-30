@@ -663,9 +663,17 @@ func ground_at(x: float, z: float) -> Color:
 
 
 ## Ground height for the road: never below the water next to it.
+## The lowest a road may run here: 2.2 m over the highest water within 10 m (a steep stream's
+## surface steps between cells, and the deck spans more than the cell it's over).
 func road_floor(x: float, z: float) -> float:
-	var w := water_at(x, z)
-	return w + 2.2 if w != DRY else -1e9
+	var top := DRY
+	for dz in [-10.0, -5.0, 0.0, 5.0, 10.0]:
+		for dx in [-10.0, -5.0, 0.0, 5.0, 10.0]:
+			if dx * dx + dz * dz <= 100.0:
+				var w := water_at(x + dx, z + dz)
+				if w != DRY:
+					top = w if top == DRY else maxf(top, w)
+	return top + 2.2 if top != DRY else -1e9
 
 
 # --- render grid -------------------------------------------------------------
