@@ -52,7 +52,7 @@ func build(parent: Node3D, seed: int) -> void:
 		"fog_height_density": 0.012,
 		"fog_aerial": 0.5,
 		"saturation": 0.85,
-		"exposure": 1.4,
+		"exposure": 1.7,
 		"glow_intensity": 0.8,
 		"glow_bloom": 0.05,
 		"shadow_distance": 250.0,
