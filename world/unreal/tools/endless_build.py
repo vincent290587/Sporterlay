@@ -96,7 +96,192 @@ KINDS = {
 }
 
 
+# ground textures (Megascans surfaces): detail on top of the Godot world's colours
+GROUND_TEX = {
+    "grass": ("Surfaces/Wild_Grass_oilpd0/Medium/oilpd0_tier_2/Textures/T_oilpd0_2K", 3.0),
+    "gravel": ("Surfaces/Gravel_Ground_vixscfddw/Medium/vixscfddw_tier_2/Textures/T_vixscfddw_2K", 3.0),
+    "rock": ("Surfaces/Layered_Rock_Cliff_thfkchjs/Medium/thfkchjs_tier_2/Textures/T_thfkchjs_2K", 8.0),
+}
+# grass is the Megascans albedo tinted by the vertex colour relative to the valley's own green
+# (Godot's toon greens as they are came out lime): the valley gets the real grass, autumn,
+# dusk and the brown patches shift from there. Gravel and rock take the vertex colour with
+# the texture's light and dark.
+VALLEY_GREEN = tuple(c ** 2.2 for c in (0.36, 0.52, 0.22))   # sRGB, between its two greens
+GRASS_TINT_POWER = 0.5   # the tint is softened (the square root): full, autumn came out orange
+GRASS_TINT_MAX = 2.5
+# EndlessBiomes.color's canyon bands (sRGB) and where they change, every 1/0.11 m up
+BANDS = [(0.70, 0.34, 0.20), (0.82, 0.48, 0.28), (0.90, 0.76, 0.58), (0.56, 0.38, 0.34)]
+BAND_EDGES = (1.4, 2.3, 3.1)
+
+
 def ground_material(path):
+    """The tiles' vertex colours are the Godot world's (sRGB; alpha: canyon). Textures add
+    detail under them: each texture's colour divided by its own average (its smallest mip)
+    keeps the vertex colour's hue and brightness while the grass, gravel or rock shows
+    through. Grass on the flat, gravel on the canyon's flats, rock on steep ground (projected
+    from the side); the canyon's sandstone bands are drawn per pixel, as Godot's shader does."""
+    texs = {k: [rb.load(f"{rb.MS}/{p}_{c}") for c in ("B", "N", "ORM")] for k, (p, _) in GROUND_TEX.items()}
+    if not all(all(v) for v in texs.values()):
+        log("ground: Megascans surfaces missing, plain vertex colour")
+        return plain_ground_material(path)
+    m = rb.fresh(path, unreal.Material, unreal.MaterialFactoryNew())
+    E = unreal
+
+    def N(cls, x, y, **kw):
+        if cls is E.MaterialExpressionComponentMask:   # every channel said, the rest off
+            kw = {c: kw.get(c, False) for c in "rgba"}
+        return node(m, cls, x, y, **kw)
+
+    def rg(v, x, y):
+        e = N(E.MaterialExpressionComponentMask, x, y, r=True, g=True)
+        wire(m, v, e)
+        return e
+
+    def const3(c, x, y):
+        return N(E.MaterialExpressionConstant3Vector, x, y, constant=unreal.LinearColor(*c, 1.0))
+
+    def op(cls, a, b, x, y, ao="", bo=""):
+        e = N(cls, x, y)
+        wire(m, a, e, "A", ao)
+        wire(m, b, e, "B", bo)
+        return e
+
+    def lerp(a, b, t, x, y, ao="", bo="", to=""):
+        e = N(E.MaterialExpressionLinearInterpolate, x, y)
+        wire(m, a, e, "A", ao)
+        wire(m, b, e, "B", bo)
+        wire(m, t, e, "Alpha", to)
+        return e
+
+    def sstep(lo, hi, v, x, y):
+        e = N(E.MaterialExpressionSmoothStep, x, y)
+        wire(m, rb.scalar(m, lo, x - 150, y), e, "Min")
+        wire(m, rb.scalar(m, hi, x - 150, y + 60), e, "Max")
+        wire(m, v, e, "Value")
+        return e
+
+    def lum(v, x, y):
+        return op(E.MaterialExpressionDotProduct, v, const3((0.3, 0.59, 0.11), x - 150, y + 60), x, y)
+
+    # projections: from above for grass and gravel, from the side for rock
+    wp = N(E.MaterialExpressionWorldPosition, -4000, 0)
+    xy = N(E.MaterialExpressionComponentMask, -3800, 0, r=True, g=True)
+    wire(m, wp, xy)
+    xz = N(E.MaterialExpressionComponentMask, -3800, 100, r=True, b=True)
+    wire(m, wp, xz)
+    yz = N(E.MaterialExpressionComponentMask, -3800, 200, g=True, b=True)
+    wire(m, wp, yz)
+    nrm = N(E.MaterialExpressionVertexNormalWS, -4000, 400)
+    nabs = N(E.MaterialExpressionAbs, -3800, 400)
+    wire(m, nrm, nabs)
+    face_y = N(E.MaterialExpressionSaturate, -3400, 400)
+    d = op(E.MaterialExpressionSubtract, nabs, nabs, -3600, 400, "G", "R")
+    big = N(E.MaterialExpressionMultiply, -3500, 400, const_b=1000.0)
+    wire(m, d, big, "A")
+    wire(m, big, face_y)
+    side = lerp(yz, xz, face_y, -3200, 200)
+    ny = N(E.MaterialExpressionComponentMask, -3800, 550, b=True)
+    wire(m, nrm, ny)
+
+    uvs = {}
+    for k, (_, metres) in GROUND_TEX.items():
+        src = side if k == "rock" else xy
+        uv = N(E.MaterialExpressionMultiply, -3000, 100 * len(uvs), const_b=1.0 / (metres * 100.0))
+        wire(m, src, uv, "A")
+        uvs[k] = rg(uv, -2850, 100 * len(uvs))
+    smp, avg = {}, {}
+    for i, (k, t) in enumerate(texs.items()):
+        y0 = -1200 + 700 * i
+        smp[k] = [rb.tex_sample(m, tex, kind, uvs[k], -2700, y0 + 150 * j)
+                  for j, (tex, kind) in enumerate(zip(t, ("colour", "normal", "masks")))]
+        a = rb.tex_sample(m, t[0], "colour", uvs[k], -2700, y0 + 450)
+        a.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+        a.set_editor_property("const_mip_value", 12)
+        avg[k] = a
+
+    vc = N(E.MaterialExpressionVertexColor, -3000, 1500)
+    vlin = N(E.MaterialExpressionPower, -2800, 1500, const_exponent=2.2)
+    wire(m, vc, vlin, "Base", "")   # RGB only (the power keeps A, unused)
+    vrgb = N(E.MaterialExpressionComponentMask, -2650, 1500, r=True, g=True, b=True)
+    wire(m, vlin, vrgb)
+    canyon = N(E.MaterialExpressionMultiply, -2800, 1650, const_b=1.0)
+    wire(m, vc, canyon, "A", "A")
+
+    # how steep: rock from 0.8 down to 0.62 (canyon 0.5) of the normal's up component
+    steep = N(E.MaterialExpressionOneMinus, -2200, 700)
+    st_lo = sstep(0.62, 0.8, ny, -2500, 650)
+    st_canyon = sstep(0.5, 0.8, ny, -2500, 800)
+    st = lerp(st_lo, st_canyon, canyon, -2350, 700)
+    wire(m, st, steep)
+
+    def mix3(k_flat_a, k_flat_b, k_steep, idx, out, x, y):
+        flat = lerp(smp[k_flat_a][idx], smp[k_flat_b][idx], canyon, x, y, out, out)
+        return lerp(flat, smp[k_steep][idx], steep, x + 200, y, "", out)
+
+    tex = mix3("grass", "gravel", "rock", 0, "RGB", -1900, -400)
+    flat_avg = lerp(avg["grass"], avg["gravel"], canyon, -1900, -200, "RGB", "RGB")
+    tex_avg = lerp(flat_avg, avg["rock"], steep, -1700, -200, "", "RGB")
+    safe_avg = N(E.MaterialExpressionMax, -1500, -200, const_b=0.004)
+    wire(m, tex_avg, safe_avg, "A")
+    lratio = op(E.MaterialExpressionDivide, lum(tex, -1500, -450), lum(safe_avg, -1500, -50), -1300, -450)
+    not_grass = N(E.MaterialExpressionSaturate, -1450, -150)
+    wire(m, op(E.MaterialExpressionAdd, canyon, steep, -1550, -150), not_grass)
+    tinted = op(E.MaterialExpressionMultiply, vrgb, lratio, -1100, -450)
+    rel = op(E.MaterialExpressionDivide, vrgb, const3(VALLEY_GREEN, -1300, 100), -1150, 50)
+    rel_p = N(E.MaterialExpressionPower, -1100, 50, const_exponent=GRASS_TINT_POWER)
+    wire(m, rel, rel_p, "Base")
+    rel_c = N(E.MaterialExpressionMin, -1050, 50, const_b=GRASS_TINT_MAX)
+    wire(m, rel_p, rel_c, "A")
+    grass = op(E.MaterialExpressionMultiply, smp["grass"][0], rel_c, -950, -150, "RGB")
+    base = lerp(grass, tinted, not_grass, -850, 0)
+
+    # canyon bands: band = fmod(height x 0.11 + wobble, 4), a colour per band, on steep canyon ground
+    zm = N(E.MaterialExpressionComponentMask, -3800, 1900, b=True)
+    wire(m, wp, zm)
+    zs = N(E.MaterialExpressionMultiply, -3600, 1900, const_b=0.11 / 100.0)
+    wire(m, zm, zs, "A")
+    wob_uv = N(E.MaterialExpressionMultiply, -3600, 2050, const_b=1.0 / 40000.0)
+    wire(m, xy, wob_uv, "A")
+    wob = rb.tex_sample(m, texs["rock"][0], "colour", rg(wob_uv, -3500, 2150), -3400, 2050)
+    wob_s = N(E.MaterialExpressionMultiply, -3200, 2050, const_b=3.0)
+    wire(m, wob, wob_s, "A", "R")
+    band_in = op(E.MaterialExpressionAdd, zs, wob_s, -3000, 1950)
+    band = N(E.MaterialExpressionFmod, -2800, 1950)
+    wire(m, band_in, band, "A")
+    wire(m, rb.scalar(m, 4.0, -3000, 2100), band, "B")
+    # fmod keeps the sign: below 0 m the bands run on from 4
+    neg = N(E.MaterialExpressionAdd, -2650, 2050, const_b=4.0)
+    wire(m, band, neg, "A")
+    band = N(E.MaterialExpressionFmod, -2500, 1950)
+    wire(m, neg, band, "A")
+    wire(m, rb.scalar(m, 4.0, -2650, 2150), band, "B")
+    col = const3([c ** 2.2 for c in BANDS[0]], -2300, 1800)
+    for i, edge in enumerate(BAND_EDGES):
+        past = N(E.MaterialExpressionSubtract, -2300, 1950 + 120 * i, const_b=edge)
+        wire(m, band, past, "A")
+        hard = N(E.MaterialExpressionMultiply, -2150, 1950 + 120 * i, const_b=50.0)
+        wire(m, past, hard, "A")
+        t = N(E.MaterialExpressionSaturate, -2000, 1950 + 120 * i)
+        wire(m, hard, t)
+        col = lerp(col, const3([c ** 2.2 for c in BANDS[i + 1]], -2000, 1850 + 120 * i), t, -1800, 1900 + 120 * i)
+    rock_l = op(E.MaterialExpressionDivide, lum(smp["rock"][0], -1600, 1700), lum(avg["rock"], -1600, 1800), -1400, 1750)
+    banded = op(E.MaterialExpressionMultiply, col, rock_l, -1200, 1800)
+    rock_steep = N(E.MaterialExpressionOneMinus, -1400, 1500)
+    wire(m, sstep(0.5, 0.8, ny, -1600, 1450), rock_steep)
+    band_w = op(E.MaterialExpressionMultiply, canyon, rock_steep, -1200, 1500)
+    final = lerp(base, banded, band_w, -700, 200)
+    mel.connect_material_property(final, "", MP.MP_BASE_COLOR)
+
+    nmap = mix3("grass", "gravel", "rock", 1, "RGB", -1900, 500)
+    mel.connect_material_property(nmap, "", MP.MP_NORMAL)
+    for ch, prop, y in (("R", MP.MP_AMBIENT_OCCLUSION, 900), ("G", MP.MP_ROUGHNESS, 1100)):
+        mel.connect_material_property(mix3("grass", "gravel", "rock", 2, ch, -1900, y), "", prop)
+    mel.connect_material_property(rb.scalar(m, 0.3, -700, 1300), "", MP.MP_SPECULAR)
+    mel.recompile_material(m)
+    return m
+
+
+def plain_ground_material(path):
     """The tiles' vertex colour (sRGB, as the Godot world paints it) as the base colour."""
     m = rb.fresh(path, unreal.Material, unreal.MaterialFactoryNew())
     vc = node(m, unreal.MaterialExpressionVertexColor, -600, 0)
@@ -173,7 +358,13 @@ def aim_sun():
     for a in actors.get_all_level_actors():
         if isinstance(a, unreal.DirectionalLight):
             a.set_actor_rotation(rot, False)
+            # AEndlessWorld turns and tints it by biome while riding
+            a.light_component.set_mobility(unreal.ComponentMobility.MOVABLE)
             log(f"sun at pitch {rot.pitch:.0f}, yaw {rot.yaw:.0f}")
+        elif isinstance(a, unreal.SkyLight):
+            c = a.light_component
+            c.set_mobility(unreal.ComponentMobility.MOVABLE)
+            rb.set_props(c, {"real_time_capture": True})
 
 
 def main():

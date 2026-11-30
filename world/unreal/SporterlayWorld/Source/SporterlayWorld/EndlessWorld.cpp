@@ -1,6 +1,12 @@
 #include "EndlessWorld.h"
 
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
@@ -28,6 +34,32 @@ namespace
 	FVector ToUnreal(const FVector3f& P)
 	{
 		return FVector(P.X * 100.0, P.Z * 100.0, P.Y * 100.0);
+	}
+
+	// Per biome (EndlessSky.LOOKS, made Unreal's): the sun's Godot pitch and yaw, its colour
+	// and strength (x the level's), fog tint and density (x the level's), exposure bias (EV),
+	// saturation. The dusk forest is a real dusk: the sun on the horizon, the sky atmosphere
+	// does the rest (Godot's is a moonlit night).
+	struct FLook
+	{
+		float Pitch, Yaw;
+		FLinearColor Light;
+		float Energy;
+		FLinearColor FogTint;
+		float FogMul, Exposure, Saturation;
+	};
+	const FLook Looks[BiomeCount] = {
+		{-38.0f, -35.0f, FLinearColor(1.0f, 0.96f, 0.88f), 1.0f, FLinearColor(1.0f, 1.0f, 1.0f), 1.0f, -0.7f, 1.0f},
+		{-28.0f, -55.0f, FLinearColor(1.0f, 0.88f, 0.70f), 1.0f, FLinearColor(1.05f, 0.97f, 0.88f), 1.15f, -0.7f, 1.08f},
+		{-5.0f, 95.0f, FLinearColor(1.0f, 0.50f, 0.28f), 0.9f, FLinearColor(0.8f, 0.6f, 0.6f), 2.5f, -1.3f, 0.85f},
+		{-24.0f, 70.0f, FLinearColor(1.0f, 0.80f, 0.58f), 1.1f, FLinearColor(1.1f, 0.95f, 0.8f), 0.8f, -0.6f, 1.08f},
+	};
+
+	// Godot: Basis.from_euler(pitch, yaw) * FORWARD, the way the light shines, in Unreal axes
+	FVector LightDir(float PitchDeg, float YawDeg)
+	{
+		const double P = FMath::DegreesToRadians(PitchDeg), Y = FMath::DegreesToRadians(YawDeg);
+		return FVector(-FMath::Cos(P) * FMath::Sin(Y), -FMath::Cos(P) * FMath::Cos(Y), FMath::Sin(P));
 	}
 
 	FVector2D TileCentre(const FIntVector& Key)
@@ -99,6 +131,92 @@ void AEndlessWorld::BeginPlay()
 {
 	Super::BeginPlay();
 	Setup();
+	FindSky();
+}
+
+void AEndlessWorld::FindSky()
+{
+	if (TActorIterator<ADirectionalLight> It(GetWorld()); It)
+	{
+		Sun = *It;
+		SunBase = It->GetLightComponent()->Intensity;
+		It->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	}
+	if (TActorIterator<AExponentialHeightFog> It(GetWorld()); It)
+	{
+		Fog = *It;
+		FogBase = It->GetComponent()->FogDensity;
+		FogColourBase = It->GetComponent()->FogInscatteringLuminance;
+	}
+	for (TActorIterator<APostProcessVolume> It(GetWorld()); It; ++It)
+	{
+		if (It->bUnbound)
+		{
+			Post = *It;
+			break;
+		}
+	}
+	bSkyFound = true;
+	for (float& W : SkyApplied.W)
+	{
+		W = -1.0f;
+	}
+}
+
+void AEndlessWorld::UpdateSky(double S)
+{
+	if (!bSkyFound)
+	{
+		FindSky();
+	}
+	const FBiomeWeights W = Land.Biomes.Weights(S);
+	bool bSame = true;
+	for (int32 B = 0; B < BiomeCount; ++B)
+	{
+		bSame &= FMath::Abs(W.W[B] - SkyApplied.W[B]) < 1e-4f;
+	}
+	if (bSame)
+	{
+		return;   // unchanged: a still sun keeps its cached shadows
+	}
+	SkyApplied = W;
+	FVector Dir = FVector::ZeroVector;
+	FLinearColor Light(0, 0, 0, 0), FogTint(0, 0, 0, 0);
+	float Energy = 0, FogMul = 0, Exposure = 0, Saturation = 0;
+	for (int32 B = 0; B < BiomeCount; ++B)
+	{
+		const float K = W.W[B];
+		if (K <= 0.0f)
+		{
+			continue;
+		}
+		const FLook& L = Looks[B];
+		Dir += LightDir(L.Pitch, L.Yaw) * K;
+		Light += L.Light * K;
+		FogTint += L.FogTint * K;
+		Energy += L.Energy * K;
+		FogMul += L.FogMul * K;
+		Exposure += L.Exposure * K;
+		Saturation += L.Saturation * K;
+	}
+	if (ADirectionalLight* L = Sun.Get())
+	{
+		L->GetLightComponent()->SetWorldRotation(Dir.GetSafeNormal().Rotation());
+		L->GetLightComponent()->SetLightColor(Light);
+		L->GetLightComponent()->SetIntensity(SunBase * Energy);
+	}
+	if (AExponentialHeightFog* F = Fog.Get())
+	{
+		F->GetComponent()->SetFogDensity(FogBase * FogMul);
+		F->GetComponent()->SetFogInscatteringColor(FogColourBase * FogTint);
+	}
+	if (APostProcessVolume* P = Post.Get())
+	{
+		P->Settings.bOverride_AutoExposureBias = true;
+		P->Settings.AutoExposureBias = Exposure;
+		P->Settings.bOverride_ColorSaturation = true;
+		P->Settings.ColorSaturation = FVector4(Saturation, Saturation, Saturation, 1.0);
+	}
 }
 
 void AEndlessWorld::EndPlay(const EEndPlayReason::Type Reason)
@@ -147,6 +265,7 @@ void AEndlessWorld::Tick(float DeltaSeconds)
 		Rider = Cast<ARiderPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
 	}
 	const double S = RiderDistanceM();
+	UpdateSky(S);
 	if (!bPrimed)
 	{
 		Prime(S);

@@ -22,6 +22,9 @@ class UMaterialInterface;
 class UProceduralMeshComponent;
 class UInstancedStaticMeshComponent;
 class ARiderPawn;
+class ADirectionalLight;
+class AExponentialHeightFog;
+class APostProcessVolume;
 
 // How one kind of prop the scatter places ("broad", "grass_mid", "rock", ...) is drawn: the
 // variant picks a mesh (variant % meshes); sized like a TreeField species.
@@ -141,6 +144,19 @@ private:
 	TArray<const FEndlessKind*> KindRows;
 
 	TWeakObjectPtr<ARiderPawn> Rider;
+
+	// the biomes' light (EndlessSky): the level's sun, fog and post process, blended by
+	// where the rider is
+	TWeakObjectPtr<ADirectionalLight> Sun;
+	TWeakObjectPtr<AExponentialHeightFog> Fog;
+	TWeakObjectPtr<APostProcessVolume> Post;
+	float SunBase = 0.0f;
+	float FogBase = 0.0f;
+	FLinearColor FogColourBase;
+	Endless::FBiomeWeights SkyApplied;
+	bool bSkyFound = false;
+	void FindSky();
+	void UpdateSky(double S);
 
 	void BuildKindTable();
 	int32 BuildProps(double BudgetMs);

@@ -148,6 +148,7 @@ namespace Endless
 		float Yaw;
 		float Sxz;
 		float Sy;
+		float Rd;   // m from the road
 	};
 
 	// How a kind is drawn, for placing it off the game thread: each mesh's bounds (cm)

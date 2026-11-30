@@ -565,9 +565,10 @@ namespace Endless
 		struct FPut
 		{
 			TArray<FProp>& Out;
+			const FSample& At;   // the spot being filled (its road distance goes with the prop)
 			void operator()(const TCHAR* Kind, int32 Variant, FVector3f Pos, double Yaw, double Sxz, double Sy) const
 			{
-				Out.Add({FName(Kind), Variant, Pos, (float)Yaw, (float)Sxz, (float)Sy});
+				Out.Add({FName(Kind), Variant, Pos, (float)Yaw, (float)Sxz, (float)Sy, (float)At.Rd});
 			}
 		};
 
@@ -589,11 +590,11 @@ namespace Endless
 	{
 		FRng Rng;
 		Rng.Seed(HashCombine(HashCombine(GetTypeHash(T.Key.X), GetTypeHash(T.Key.Y)), GetTypeHash(Seed + 900)));
-		const FPut Put{Out};
+		FSample At;
+		const FPut Put{Out, At};
 		FNoise Forest;
 		Forest.Set(Seed + 900, 0.004, 3);
 		const double Ox = T.OriginM.X, Oz = T.OriginM.Y;
-		FSample At;
 
 		// trees, shrubs, cacti, rocks: one candidate per cell
 		for (double X = 0.0; X < Tile; X += Cell)
@@ -838,6 +839,12 @@ namespace Endless
 			const FVector Ground(P.Pos.X * 100.0, P.Pos.Z * 100.0, P.Pos.Y * 100.0);
 			// the mesh's lowest point on the ground, sunk by SinkM (at scale 1)
 			FVector Loc = Ground + FVector(0.0, 0.0, -B.Min.Z * SZ - Row.SinkM * 100.0 * P.Sy);
+			// rocks and plants (placed by their middle) keep their whole footprint off the road:
+			// the Megascans scans are much wider than Godot's models
+			if (Row.bCenterOnBounds && P.Rd < HalfWidth + 0.5 + 0.005 * FMath::Max(Size.X, Size.Y) * SXY)
+			{
+				continue;
+			}
 			const FRotator Rot(0.0, -FMath::RadiansToDegrees(P.Yaw), 0.0);
 			if (Row.bCenterOnBounds)
 			{
