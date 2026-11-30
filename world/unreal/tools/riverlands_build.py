@@ -28,6 +28,14 @@ import unreal
 
 PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 DATA = os.environ.get("RIVERLANDS_DIR", os.path.join(PROJECT, "Generated", "riverlands-7"))
+
+
+def data_file(name):
+    """A generated file as the level stores it: relative to the project when DATA is inside it,
+    so the level finds it on any PC (SporterlayData.h resolves it against the project dir)."""
+    path = os.path.join(DATA, name)
+    rel = os.path.relpath(path, PROJECT)
+    return path if rel.startswith("..") else rel.replace(os.sep, "/")
 MAP = os.environ.get("RIVERLANDS_MAP", "/Game/Riverlands/Riverlands")
 ASSETS = "/Game/Riverlands"
 MATS = ASSETS + "/Materials"
@@ -857,7 +865,7 @@ def tinted_leaves(path, c, glow=None):
 def trees(info):
     t = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
     t.set_actor_label("Trees")
-    t.set_editor_property("csv_file", os.path.join(DATA, info["trees"]))
+    t.set_editor_property("csv_file", data_file(info["trees"]))
     species = t.get_editor_property("species")
     # (csv species, model group, leaves)
     wanted = [(n, n, TREE_LEAVES.get(n)) for n in TREE_MODELS] + [(f"broadleaf_{p}", "broadleaf", p) for p in TREE_PALETTES]
@@ -925,7 +933,7 @@ def props(info):
         return
     t = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
     t.set_actor_label("Props")
-    t.set_editor_property("csv_file", os.path.join(DATA, info["props"]))
+    t.set_editor_property("csv_file", data_file(info["props"]))
     t.set_editor_property("cull_distance", PROPS_CULL_M * 100.0)
     species, missing = {}, []
     for kind, (paths, sink) in PROPS.items():

@@ -65,6 +65,11 @@ The Godot autumn river basin as `/Game/Riverlands/Riverlands` (the default map):
     sh tools/riverlands_trees.sh        # once: the PVE tree models
     sh tools/riverlands_build.sh [seed] # prep (runs the Godot export) + headless build, ~5 min
 
+After regrowing a model (`riverlands_trees.sh <model>`), run `tools/refresh_levels.py` in the
+editor (`-ExecutePythonScript=`, headless, ~3 min) rather than rebuilding: tree fields bake their
+instance scales from the mesh bounds, so the levels would place a regrown model at the old
+model's size.
+
 The trees are PVE models (`riverlands_trees.py`) in Godot's autumn colours: prep sorts the
 broadleaves along Godot's hue noise (±0.25 at random per tree) into `broadleaf_green/yellow/
 orange/red`, 10/40/25/25 % (`AUTUMN_SHARES`; Godot's own bins left 2 % red), and the build
@@ -155,21 +160,22 @@ memory), then 66 s for Riverlands. Afterwards both open in ~30 s (asset registry
 ~7 s). So after unbundling, start each map once off the bike, e.g. `UnrealEditor
 SporterlayWorld.uproject /Game/Transylvania/Transylvania -game -RenderOffscreen` until the log
 shows a frame number other than 0. Sporterlay's tray shows that progress while a world starts.
+`SM_Spruce_B` has since been regrown from the conifer sample's own preset (3.3 MB instead of
+72 MB, like the other trees), which should take most of those 30 min away; not yet timed on
+the ride PC.
 
-**Generated data paths.** The levels store the absolute paths of the build PC
-(`/home/.../Generated/transylvania-7/fires.csv`); `SporterlayData.h` falls back to this
-project's `Generated/<folder>/` when that path doesn't exist.
+**Generated data paths.** The levels store `csv_file` relative to the project
+(`Generated/transylvania-7/fires.csv`, `riverlands_build.data_file`); `SporterlayData.h`
+resolves that against the project dir, and still maps an old absolute path from another PC to
+this project's `Generated/<folder>/`.
 
 ### To do on the Linux box
 
-- [ ] Re-bundle (`tools/bundle_content.py --bundle`): the bundle now carries
-      `Generated/*/fires.csv` and `bats.csv`. Without them Transylvania on the ride PC has no
-      torch light and no bats (`LogFireField` / `LogBatSwarm` errors).
-- [ ] Make `SM_Spruce_B` lighter (`riverlands_trees.py`: `"Spruce_B": ("conifer",
-      "PVE_Preset_Spruce_02", 42)`): 2.7 M triangles is far more than a tree needs, and its
-      Nanite build is 29 of the 30 minutes of a first start on a new PC. Check the other trees'
-      counts too (`LogStaticMesh: Adjacency ..., tris:` in a first-start log).
-- [ ] Optionally have `trans_build.py` / `riverlands_build.py` store `csv_file` relative to the
-      project (`Generated/<world>-<seed>/...`; `SporterlayData.h` and the actors already resolve
-      relative paths) instead of absolute dev-box paths.
 - [ ] Engine: content saved by a newer engine won't load in an older one. Keep both PCs on 5.9.
+
+### To do on the ride PC
+
+- [ ] Unbundle the new `riverlands-content.zip` (2026-11-30: lighter `SM_Spruce_B`, both levels
+      refreshed with relative CSV paths, fires and bats data included), then start Transylvania
+      once off the bike and note how long the first start takes now. Torch light and bats
+      should be there (no `LogFireField` / `LogBatSwarm` errors).

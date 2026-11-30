@@ -38,7 +38,8 @@ MODELS = {
     "Pine_A": ("conifer", None, 31),
     "Pine_B": ("conifer", None, 32),     # PVE_Preset_Pine_01 grew a 60 m-wide cedar-like tree
     "Spruce_A": ("conifer", None, 41),   # PVE_Preset_Spruce_01: 60 m wide, too
-    "Spruce_B": ("conifer", "PVE_Preset_Spruce_02", 42),
+    "Spruce_B": ("conifer", None, 42),   # PVE_Preset_Spruce_02: 22 m wide, 2.7 M triangles, and a
+                                         # 30 min Nanite build on a PC's first start
     "Twisted_A": ("shrub", "PVE_Preset_Leaf_Tree_04", 51),
     "Twisted_B": ("shrub", None, 52),
     "Shrub_A": ("shrub", None, 61),   # roadside bushes (riverlands_build.py PROPS), scaled down
@@ -52,6 +53,7 @@ JITTER = {"directional.apical_random_angle": 6.0, "directional.axillary_random_a
 VARY = {
     "Pine_B": {"phyllotaxy.axil_angle": +12.0},     # wider-spreading branches
     "Spruce_A": {"phyllotaxy.axil_angle": -10.0},   # branches held closer to the trunk
+    "Spruce_B": {"phyllotaxy.axil_angle": +5.0},
 }
 TIMEOUT_S = 600.0
 T0 = time.time()

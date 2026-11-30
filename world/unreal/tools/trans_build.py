@@ -733,7 +733,7 @@ def props(info):
     at its own size times the CSV scale)."""
     t = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
     t.set_actor_label("Props")
-    t.set_editor_property("csv_file", os.path.join(DATA, info["props"]))
+    t.set_editor_property("csv_file", rb.data_file(info["props"]))
     t.set_editor_property("cull_distance", 120000.0)
     sp_all, missing = {}, []
     for name, path in PROP_MODELS.items():
@@ -793,7 +793,7 @@ def castle_and_fire(info):
     props(info)
     f = actors.spawn_actor_from_class(unreal.FireField, unreal.Vector(0, 0, 0))
     f.set_actor_label("Fire")
-    for k, v in {"csv_file": os.path.join(DATA, info["fires"]), "pool": FIRE_POOL, "shadowed": FIRE_SHADOWED,
+    for k, v in {"csv_file": rb.data_file(info["fires"]), "pool": FIRE_POOL, "shadowed": FIRE_SHADOWED,
                  "intensity": unreal.Vector(*FIRE_INTENSITY), "radius": unreal.Vector(*FIRE_RADIUS)}.items():
         f.set_editor_property(k, v)
     log("castle, fixtures, flames, fire lights")
@@ -817,7 +817,7 @@ def leaf_material(kind):
 def forest(info):
     t = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
     t.set_actor_label("Trees")
-    t.set_editor_property("csv_file", os.path.join(DATA, info["trees"]))
+    t.set_editor_property("csv_file", rb.data_file(info["trees"]))
     species, found = {}, []
     leaves = {}
     for name, (models, height, leaf) in TREE_SPECIES.items():
@@ -843,7 +843,7 @@ def forest(info):
 
     r = actors.spawn_actor_from_class(unreal.TreeField, unreal.Vector(0, 0, 0))
     r.set_actor_label("Rocks")
-    r.set_editor_property("csv_file", os.path.join(DATA, info["rocks"]))
+    r.set_editor_property("csv_file", rb.data_file(info["rocks"]))
     r.set_editor_property("cull_distance", 60000.0)
     rs = {}
     for v, path in enumerate(ROCKS):
@@ -953,7 +953,7 @@ def bat_mesh():
 def bats(info):
     b = actors.spawn_actor_from_class(unreal.BatSwarm, unreal.Vector(0, 0, 0))
     b.set_actor_label("Bats")
-    b.set_editor_property("csv_file", os.path.join(DATA, info["bats"]))
+    b.set_editor_property("csv_file", rb.data_file(info["bats"]))
     b.set_editor_property("bat_mesh", bat_mesh())
     log("bats")
 
