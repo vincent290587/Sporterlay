@@ -73,8 +73,10 @@ class WorldLink:
 
 # worlds offered in the tray (the world's `gallery` is a test bench, left out)
 WORLDS = {"valley": "Valley", "riverlands": "Riverlands", "transylvania": "Transylvania", "canyon": "Canyon", "endless": "Endless", "giant": "Giant Wetland",
-          "unreal:riverlands": "Riverlands (Unreal)", "unreal:transylvania": "Transylvania (Unreal)"}
-UNREAL_MAPS = {"unreal:riverlands": "/Game/Riverlands/Riverlands", "unreal:transylvania": "/Game/Transylvania/Transylvania"}
+          "unreal:riverlands": "Riverlands (Unreal)", "unreal:transylvania": "Transylvania (Unreal)",
+          "unreal:giant": "Giant Wetland (Unreal)"}
+UNREAL_MAPS = {"unreal:riverlands": "/Game/Riverlands/Riverlands", "unreal:transylvania": "/Game/Transylvania/Transylvania",
+               "unreal:giant": "/Game/Giant/Giant"}
 
 PROJECT = Path(__file__).resolve().parent.parent / "world" / "godot"   # only in a source checkout
 UNREAL = Path(__file__).resolve().parent.parent / "world" / "unreal"

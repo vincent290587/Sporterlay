@@ -17,6 +17,7 @@ Content/Fab/
 Content/F_FreeFlameFx_Pack/
 Content/Developers/
 Content/Collections/
-# rebuilt by tools/riverlands_build.py and tools/trans_build.py
+# rebuilt by tools/riverlands_build.py, tools/trans_build.py and tools/giant_build.py
 Content/Riverlands/
 Content/Transylvania/
+Content/Giant/

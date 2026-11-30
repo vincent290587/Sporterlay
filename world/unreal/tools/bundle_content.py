@@ -4,7 +4,7 @@
     python tools/bundle_content.py --unbundle riverlands-content.zip
 
 Content/Fab is the Megascans surfaces and plants (licensed to the user, so never in the public
-repo) and Content/Riverlands is everything tools/riverlands_build.py and riverlands_trees.py made,
+repo) and Content/Riverlands, Content/Transylvania and Content/Giant are everything the build scripts and riverlands_trees.py made,
 the built level included, so the other PC needs neither Godot, prep nor a rebuild. The few
 generated files the levels read while running (fires and bats, Generated/<world>/) go along too. Unbundling
 writes over files of the same name and leaves others alone. Run from any directory; paths are
@@ -17,7 +17,7 @@ import time
 import zipfile
 
 PROJECT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SporterlayWorld"))
-FOLDERS = ("Content/Fab", "Content/F_FreeFlameFx_Pack", "Content/Riverlands", "Content/Transylvania")
+FOLDERS = ("Content/Fab", "Content/F_FreeFlameFx_Pack", "Content/Riverlands", "Content/Transylvania", "Content/Giant")
 SKIP = (".DS_Store", "Thumbs.db")
 # read by the levels while they run (AFireField, ABatSwarm), from Generated/<world>-<seed>/
 RUNTIME = ("fires.csv", "bats.csv")

@@ -130,10 +130,37 @@ Open it with the map on the command line: `UnrealEditor SporterlayWorld.uproject
 /Game/Transylvania/Transylvania -game` (the default map is Riverlands). Dev box (7900 XT,
 1080p): ~100 fps average, 1 % lows 59-71 (68 with the Fab props and bats).
 
+## Giant Wetland
+
+The Godot flooded giant world (`world/godot/scripts/worlds/giant`): a 15 km boardwalk over
+water and islands, trees at 10x, rebuilt in Unreal as `/Game/Giant/Giant`:
+
+    sh tools/giant_build.sh [seed]     # prep (runs the Godot export) + headless build, ~6 min
+
+- `GiantWorld.export_data` writes the land uncarved (`natural` on a 4 m grid, the mountain skirt
+  on 20 m out to 12 km), the boardwalk's line, and what `GiantScenery` placed (its `placed_*`
+  lists: trees by kind, the swamp trees' roots and their three root meshes, giant ferns,
+  reeds, lily pads with their blooms).
+- `tools/giant_prep.py`: a 1.5 m core landscape (+-3 km, the whole loop) with the ground
+  lowered under the deck the way `GiantLand.carve` does (never raised), the far land at ~6 m
+  to +-12 km; Riverlands' paint layers (Bed under water, Wet on the shore, Grass on the islands,
+  Forest round the land trees, Dirt under the deck so no grass grows through it); the
+  boardwalk as one mesh (planks; fascia, stringers, railings, posts and piles in beams, the
+  piles down to the bed every 16 m); a water plane at 2 m; the lily pads and blooms in one mesh by material group.
+- `tools/giant_build.py` (reuses `riverlands_build.py`): Megascans ground and grass, the
+  bridges' timber on the boardwalk, Riverlands' water in a tea-green tint, the PVE trees sized
+  to Godot's (broadleaves 70-130 m, pines and spruces to 170 m, olive swamp trees and bare
+  snags standing in the water), the roots in plain bark, Megascans ferns stretched to 10-50 m
+  across, wet grass as reeds.
+- Vertex colours don't show on these meshes (they came out black, Nanite or not), so the roots
+  and pads use plain materials; the castle and crosses in Transylvania do use them.
+
+Dev box (7900 XT, 1080p): 103 fps average, 1 % low 72.
+
 ## Running on the ride PC
 
 The Megascans (`Content/Fab`, licensed, not in the public repo) and the built levels and trees
-(`Content/Riverlands`, `Content/Transylvania`, git-ignored) and the flame pack
+(`Content/Riverlands`, `Content/Transylvania`, `Content/Giant`, git-ignored) and the flame pack
 (`Content/F_FreeFlameFx_Pack`) travel as a zip, ~3.2 GB with the
 few generated files the levels read while running (`Generated/<world>/fires.csv`, `bats.csv`):
 
@@ -174,6 +201,10 @@ this project's `Generated/<folder>/`.
 - [ ] Engine: content saved by a newer engine won't load in an older one. Keep both PCs on 5.9.
 
 ### To do on the ride PC
+
+- [ ] The Giant Wetland (`/Game/Giant/Giant`, tray: *Giant Wetland (Unreal)*) is new: unbundle a
+      bundle made after it (it carries `Content/Giant`), start it once off the bike (first
+      start builds its meshes and shaders), and check the fps.
 
 - [ ] Unbundle the new `riverlands-content.zip` (2026-11-30: lighter `SM_Spruce_B`, both levels
       refreshed with relative CSV paths, fires and bats data included), then start Transylvania
