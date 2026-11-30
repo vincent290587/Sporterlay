@@ -54,7 +54,10 @@ LAMP_OFF_WALL_M = 0.45
 FLAME_CELL_M = {0: 1.2, 1: 1.25, 2: 0.32}   # torch, brazier, lantern candle
 FLAME_BASE = {0: 0.06, 1: 0.12, 2: 0.06}
 FLAME_SLOT = {0: 0, 1: 1, 2: 0}               # 0: the torch flipbook, 1: the bonfire one
-FIRE_ABOVE_M = {0: 0.3, 1: 0.45, 2: 0.08}     # the light, over the flame's base
+FIRE_ABOVE_M = {0: 0.3, 1: 0.45, 2: 0.08, 3: 0.0}   # the light, over the flame's base
+# a jack-o'-lantern's candle light (fires.csv kind 3, no flame card): just in front of the carved
+# face, so the shell doesn't swallow it when it's one of the shadowed lights
+PUMPKIN_LIGHT_UP_M, PUMPKIN_LIGHT_OUT_M = 0.18, 0.3
 # jack-o'-lanterns by the wayside crosses and at the outer gate: (model, scale to ~40 cm)
 # (model, scale to ~40 cm, which way its carved face looks: degrees in the model's XY; all four
 # +Y, measured from where the outer shell has its holes)
@@ -360,6 +363,12 @@ def fire_props(ex, out, h, xs, road, seed):
     ground = lambda gx, gz: float(rp.sample_core(h, xs, np.array([gx]), np.array([gz]))[0])
     road_xz = road[:, [0, 2]]
     props, fires = [], []   # fires: (Unreal base cm, kind)
+    glows = []              # jack-o'-lantern lights: Unreal cm
+
+    def pumpkin_light(x, y, z, look):
+        d = np.asarray(look[:2], float) / max(np.hypot(*look[:2]), 1e-6)
+        glows.append(np.array([x + d[0] * PUMPKIN_LIGHT_OUT_M * 100, y + d[1] * PUMPKIN_LIGHT_OUT_M * 100,
+                               z + PUMPKIN_LIGHT_UP_M * 100]))
     for r in fx:
         m = np.array([[r["m00"], r["m01"], r["m02"]], [r["m10"], r["m11"], r["m12"]], [r["m20"], r["m21"], r["m22"]]])
         o = np.array([r["ox"], r["oy"], r["oz"]])
@@ -389,6 +398,7 @@ def fire_props(ex, out, h, xs, road, seed):
                 tg = road_xz[min(kr + 1, len(road_xz) - 1)] - road_xz[max(kr - 1, 0)]
                 look = au[:2] - 0.9 * np.array([tg[0], tg[1]]) / max(np.hypot(*tg), 1e-6)
                 props.append(("pumpkin", PUMPKINS[k][0], *q, facing(k, look[0], look[1], rng), PUMPKINS[k][1]))
+                pumpkin_light(*q, look)
     # the wayside crosses keep Godot's lantern (baked with the cross); a pumpkin or two at the foot
     for g in godot_fires:
         if int(g["kind"]) != 2:
@@ -409,6 +419,7 @@ def fire_props(ex, out, h, xs, road, seed):
             k = rng.integers(len(PUMPKINS))
             props.append(("pumpkin", PUMPKINS[k][0], gx * 100, gz * 100, ground(gx, gz) * 100 - 3,
                           facing(k, look[0], look[1], rng), PUMPKINS[k][1]))
+            pumpkin_light(gx * 100, gz * 100, ground(gx, gz) * 100 - 3, look)
     with open(out / "props.csv", "w") as f:
         f.write("X,Y,Z,Species,Scale,Hue,Yaw\n")   # ATreeField's columns: Species is the model
         for kind, model, x, y, z, yaw, s in props:
@@ -418,6 +429,8 @@ def fire_props(ex, out, h, xs, road, seed):
         for p, kind in fires:
             q = p + [0, 0, FIRE_ABOVE_M[kind] * 100]
             f.write(f"{q[0]:.1f},{q[1]:.1f},{q[2]:.1f},{kind}\n")
+        for q in glows:
+            f.write(f"{q[0]:.1f},{q[1]:.1f},{q[2]:.1f},3\n")
     # flame cards
     verts, uvs, cols, tris, groups = [], [], [], [], []
     for p, kind in fires:
@@ -438,7 +451,7 @@ def fire_props(ex, out, h, xs, road, seed):
     np.asarray(groups, "<i4").tofile(out / "flames_groups.i32")
     np.tile(np.array([0, -1, 0], "<f4"), (len(verts), 1)).tofile(out / "flames_normals.f32")
     kinds = {k: sum(1 for x in props if x[0] == k) for k in ("torch", "lamp", "pumpkin")}
-    print(f"fire: {kinds}, {len(fires)} flames")
+    print(f"fire: {kinds}, {len(fires)} flames, {len(glows)} pumpkin lights")
     return len(fires)
 
 

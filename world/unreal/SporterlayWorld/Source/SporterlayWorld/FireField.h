@@ -19,7 +19,8 @@ class SPORTERLAYWORLD_API AFireField : public AActor
 public:
 	AFireField();
 
-	// X,Y,Z,Kind rows (cm, Unreal axes; Kind 0 torch, 1 brazier, 2 candle). Absolute, or
+	// X,Y,Z,Kind rows (cm, Unreal axes; Kind 0 torch, 1 brazier, 2 candle,
+	// 3 jack-o'-lantern). Absolute, or
 	// relative to the project directory.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire")
 	FString CsvFile;
@@ -49,6 +50,16 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire")
 	FLinearColor CandleColor = FLinearColor(1.0f, 0.58f, 0.25f);
+
+	// the candle in a jack-o'-lantern: candela, radius (cm), colour
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire")
+	float PumpkinIntensity = 0.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire")
+	float PumpkinRadius = 300.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire")
+	FLinearColor PumpkinColor = FLinearColor(1.0f, 0.42f, 0.08f);
 
 	// how strongly the lights show in volumetric fog (halos in the mist)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire")

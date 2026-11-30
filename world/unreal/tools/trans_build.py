@@ -19,8 +19,8 @@ in /Game/Transylvania/Transylvania:
   brackets (props.csv), jack-o'-lanterns; a filmed-fire flipbook on a camera-facing card on
   every fire;
 - AFireField: a pool of flickering point lights on the fires nearest the camera;
-- the forest: spruce, late-autumn beech (PVE models with rust leaves), bare dead and twisted
-  trees (the leaves hidden), mossy boulders; black pools in the deepest hollows;
+- the forest: spruce, late-autumn beech and small twisted trees (PVE models with rust
+  leaves), bare dead trees (the leaves hidden), mossy boulders; black pools in the deepest hollows;
 - ABatSwarm: the Fab bat (its rig's bind pose as a static mesh, the wings beaten by the
   material) circling the great tower and the keep, and low over the road all round.
 """
@@ -80,7 +80,7 @@ TREE_SPECIES = {
     "beech": (["Broadleaf_A", "Broadleaf_B", "Birch_A"], 15.0, "autumn"),
     "beech_dark": (["Broadleaf_C", "Birch_B"], 15.0, "autumn_dark"),
     "dead": (["Broadleaf_C", "Birch_B", "Broadleaf_A"], 12.0, "bare"),
-    "twisted": (["Twisted_A", "Broadleaf_B"], 10.0, "bare"),
+    "twisted": (["Twisted_A", "Broadleaf_B"], 10.0, "autumn_dark"),   # bare (hidden) leaves came back far off (Nanite Foliage)
 }
 AUTUMN = {"autumn": (0.80, 0.36, 0.12), "autumn_dark": (0.48, 0.22, 0.09)}
 FOLIAGE_SLOT = rb.LEAF_SLOT
@@ -90,7 +90,7 @@ ROCKS = [rb.ms3d("Mossy_Forest_Boulder_wgsqdh2"), rb.ms3d("Nordic_Forest_Cluster
          rb.ms3d("Japanese_Mossy_Boulder_ve1hda1"), rb.ms3d("Nordic_Boulder_vi2gecbmw")]
 
 # --- fire -------------------------------------------------------------------------
-FIRE_POOL = 24
+FIRE_POOL = 32            # the jack-o'-lanterns' candles share it
 FIRE_SHADOWED = 4
 FIRE_INTENSITY = (45.0, 90.0, 10.0)   # candela: torch, brazier, candle
 FIRE_RADIUS = (1700.0, 2400.0, 800.0)

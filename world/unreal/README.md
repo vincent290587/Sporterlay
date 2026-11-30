@@ -83,13 +83,14 @@ rebuilt in Unreal as `/Game/Transylvania/Transylvania`:
 - `tools/trans_build.py` (reuses `riverlands_build.py`): Godot's navy night sky on a sky dome
   (stars, the moon with seas, an afterglow), the moon as the light behind the castle, fixed
   dark exposure, haze and mist below the mist line; the castle (Megascans castle wall, mossy at
-  its foot) with glowing windows, `AFireField` (24 flickering point lights follow the fires
-  nearest the camera, 4 with shadows), autumn beech and bare dead trees, mossy boulders, black
+  its foot) with glowing windows, `AFireField` (32 flickering point lights follow the fires
+  and jack-o'-lanterns nearest the camera, 4 with shadows), autumn beech, small dark-rust
+  twisted trees and bare dead trees, mossy boulders, black
   pools, `ABatSwarm`.
 - Fab models (local, git-ignored; `tools/fix_fab_assets.py` once after downloading): the
   Megascans medieval library torch on the climb and, larger, in the courtyard; the medieval
   lamp post by the gates; jack-o'-lanterns at the wayside crosses and the gates (their own
-  material, the carved face glowing); the rigged bat in its bind pose as the swarm's static mesh
+  material, the carved face glowing, and a dim candle light just in front of the face); the rigged bat in its bind pose as the swarm's static mesh
   (`UWorldTools::SkeletalMeshToBuffers`, the wings beaten by the material). Flames: the
   FreeFlameFx pack's filmed-fire flipbooks (`Content/F_FreeFlameFx_Pack`) on one card per fire,
   turned to the camera and played at a random point of the loop, the grey smoke cut out.

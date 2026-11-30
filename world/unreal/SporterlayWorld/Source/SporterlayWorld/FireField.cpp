@@ -88,16 +88,16 @@ void AFireField::Tick(float DeltaSeconds)
 		}
 		const int32 i = Near[k].Value;
 		const FVector4& F = Fires[i];
-		const int32 Kind = FMath::Clamp(int32(F.W), 0, 2);
+		const int32 Kind = FMath::Clamp(int32(F.W), 0, 3);
 		const float D = FMath::Sqrt(float(Near[k].Key));
 		const float T = Clock;
 		const float Flick = 0.82f + 0.12f * FMath::Sin(T * 9.0f + i * 1.3f) * FMath::Sin(T * 4.3f + i)
 			+ 0.06f * FMath::Sin(T * 17.0f + i * 2.1f);
 		const float Fade = 1.0f - FMath::SmoothStep(ReachCm - FadeCm, ReachCm, D);
 		L->SetWorldLocation(FVector(F.X, F.Y, F.Z));
-		L->SetLightColor(Kind == 2 ? CandleColor : FireColor);
-		L->SetAttenuationRadius(Radius[Kind]);
-		L->SetIntensity(Intensity[Kind] * Flick * Fade);
+		L->SetLightColor(Kind == 3 ? PumpkinColor : Kind == 2 ? CandleColor : FireColor);
+		L->SetAttenuationRadius(Kind == 3 ? PumpkinRadius : Radius[Kind]);
+		L->SetIntensity((Kind == 3 ? PumpkinIntensity : Intensity[Kind]) * Flick * Fade);
 		L->SetVisibility(true);
 	}
 }
