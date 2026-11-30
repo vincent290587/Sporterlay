@@ -32,7 +32,7 @@ from .ride import Ride
 from .settings import Settings, config_dir
 from .summary import summarize
 from .webscreen import WebScreen, ride_state, workout_key, workout_payload
-from .world import WORLDS, WorldLink, WorldProcess, is_unreal, program_for, switch_engine, worlds_for
+from .world import WORLDS, WorldLink, WorldProcess, is_unreal, program_for, switch_engine, takes_seed, worlds_for
 from .sources import AntSource, DemoSource
 from .workout import parse_zwo
 from .workoutdb import load_workout_db
@@ -1283,7 +1283,7 @@ class App:
             act("Stop the virtual world", self.stop_world, menu=vm)
             act("Restart it", self.start_world, menu=vm)
         else:
-            act(f"Start the virtual world  ({label}" + ("" if unreal else f", seed {s.world_seed}") + ")",
+            act(f"Start the virtual world  ({label}" + (f", seed {s.world_seed}" if takes_seed(s.world_name) else "") + ")",
                 self.start_world, enabled=program is not None, menu=vm)
         act("Send power to the virtual world", self.toggle_world, checked=s.world, menu=vm)
         vm.addSeparator()
@@ -1298,7 +1298,7 @@ class App:
             grp.addAction(act(name, lambda key=key: self.set_world("world_name", key),
                               checked=s.world_name == key, menu=wm))
         sm = vm.addMenu(f"Seed: {s.world_seed}")
-        sm.setEnabled(not unreal)   # an Unreal level is built from one seed
+        sm.setEnabled(takes_seed(s.world_name))   # a built Unreal level has one seed
         grp = QActionGroup(sm)
         for v in range(1, 11):
             grp.addAction(act(str(v), lambda v=v: self.set_world("world_seed", v), checked=s.world_seed == v, menu=sm))

@@ -19,7 +19,8 @@ the project is imported once first (headless), otherwise the window stays black.
 The Unreal levels (`world/unreal`, keys `unreal:<level>`) run with `<map> -game -port=`:
 `settings.world_unreal_program` if set, else a packaged `world/unreal/build/.../SporterlayWorld`,
 else an Unreal editor (Epic's install on Windows, ~/UnrealEngine on Linux) given the
-`.uproject`; the launcher's manifests say where Epic put each engine. Their seed is the one they were built from, so the tray's seed doesn't apply.
+`.uproject`; the launcher's manifests say where Epic put each engine. Their seed is the one they were built from, so the tray's seed doesn't apply,
+except for the Endless level, which is generated while riding and gets `-seed=`.
 """
 
 from __future__ import annotations
@@ -74,9 +75,10 @@ class WorldLink:
 # worlds offered in the tray (the world's `gallery` is a test bench, left out)
 WORLDS = {"valley": "Valley", "riverlands": "Riverlands", "transylvania": "Transylvania", "canyon": "Canyon", "endless": "Endless", "giant": "Giant Wetland",
           "unreal:riverlands": "Riverlands (Unreal)", "unreal:transylvania": "Transylvania (Unreal)",
-          "unreal:giant": "Giant Wetland (Unreal)"}
+          "unreal:giant": "Giant Wetland (Unreal)", "unreal:endless": "Endless (Unreal)"}
 UNREAL_MAPS = {"unreal:riverlands": "/Game/Riverlands/Riverlands", "unreal:transylvania": "/Game/Transylvania/Transylvania",
-               "unreal:giant": "/Game/Giant/Giant"}
+               "unreal:giant": "/Game/Giant/Giant", "unreal:endless": "/Game/Endless/Endless"}
+UNREAL_SEEDED = {"unreal:endless"}   # generated while riding: the seed applies
 
 PROJECT = Path(__file__).resolve().parent.parent / "world" / "godot"   # only in a source checkout
 UNREAL = Path(__file__).resolve().parent.parent / "world" / "unreal"
@@ -85,6 +87,10 @@ UPROJECT = UNREAL / "SporterlayWorld" / "SporterlayWorld.uproject"
 
 def is_unreal(world: str) -> bool:
     return world.startswith("unreal:")
+
+
+def takes_seed(world: str) -> bool:
+    return not is_unreal(world) or world in UNREAL_SEEDED
 
 
 def worlds_for(unreal: bool) -> dict[str, str]:
@@ -203,7 +209,7 @@ class WorldProcess:
         if is_unreal(world):
             if is_unreal_editor(program):
                 argv.append(str(UPROJECT))
-            argv += [UNREAL_MAPS[world], "-game", f"-port={port}"]
+            argv += [UNREAL_MAPS[world], "-game", f"-port={port}"] + ([f"-seed={seed}"] if takes_seed(world) else [])
             proc = self._launch(argv, f"{WORLDS.get(world, world)}: starting Unreal")
             if proc is not None:
                 logs = (UPROJECT.parent if is_unreal_editor(program) else program.parent / "SporterlayWorld") / "Saved" / "Logs"

@@ -157,10 +157,44 @@ water and islands, trees at 10x, rebuilt in Unreal as `/Game/Giant/Giant`:
 
 Dev box (7900 XT, 1080p): 103 fps average, 1 % low 72.
 
+## Endless
+
+The Godot endless world (`world/godot/scripts/worlds/endless`): a road that never ends,
+generated from the seed as you ride, through valley, dusk forest, autumn and canyon in
+6-10 km stretches with a col every 5-15 km. Nothing is exported or baked: the generator is
+ported to C++ and runs in the game (`/Game/Endless/Endless`, tray: *Endless (Unreal)*, which
+passes the tray's seed as `-seed=`):
+
+    sh tools/endless_build.sh     # sets the level up, ~20 s; rebuild C++ first after changes
+
+- `EndlessGen.*` is `StreamRoute`, `EndlessClimbs`, `EndlessBiomes`, `EndlessLand` and
+  `EndlessScatter` line for line, with Godot's FastNoiseLite (`ThirdParty/FastNoiseLite.h`,
+  the copy Godot 4.7 ships, MIT) and its PCG random numbers, in Godot's float/double types:
+  seed 7 gives the same biomes, cols, road and tile heights as Godot out to 50 km (checked with
+  `AEndlessWorld::DescribeSeed`). The scatter follows the same rules with its own random
+  numbers, so the trees aren't on the very same spots.
+- `AEndlessWorld` streams like `EndlessStream`: near tiles (256 m, 4 m grid) along the road
+  from 400 m behind to 1.8 km ahead, far tiles (1 km, 16 m grid) to 4.2 km, built on worker
+  threads as procedural meshes (from a pool); props as instanced meshes per tile and kind, a
+  few per frame. It's also the rider's track (`IRideTrack`, which `ARideRoute` implements too),
+  and it blends the sun, fog, exposure and saturation by biome like `EndlessSky` (the dusk
+  forest is a real dusk, the sun on the horizon, not Godot's moonlit night).
+- `tools/endless_build.py`: the ground material (Godot's vertex colours with Megascans detail:
+  real grass tinted by the biome, gravel on canyon flats, layered rock on steep ground, the
+  canyon's sandstone bands per pixel), Riverlands' road material, and the 30 prop kinds: PVE
+  trees (autumn, bare and sage leaves), Megascans rocks, ferns and flowers, Riverlands' grass
+  clumps in per-biome colours. No cacti (saguaros are left out, barrels and pears are Zamia
+  palms).
+- Not ported yet: the landmarks (village, lake, castle on a crag, arch and fort, summit
+  cairns); Godot builds them from its own asset packs.
+
+Dev box (7900 XT, 1080p), riding at 300 W: valley 133 fps (1 % low 96), dusk forest 135 (97),
+canyon 152 (106).
+
 ## Running on the ride PC
 
 The Megascans (`Content/Fab`, licensed, not in the public repo) and the built levels and trees
-(`Content/Riverlands`, `Content/Transylvania`, `Content/Giant`, git-ignored) and the flame pack
+(`Content/Riverlands`, `Content/Transylvania`, `Content/Giant`, `Content/Endless`, git-ignored) and the flame pack
 (`Content/F_FreeFlameFx_Pack`) travel as a zip, ~3.2 GB with the
 few generated files the levels read while running (`Generated/<world>/fires.csv`, `bats.csv`):
 
@@ -201,6 +235,11 @@ this project's `Generated/<folder>/`.
 - [ ] Engine: content saved by a newer engine won't load in an older one. Keep both PCs on 5.9.
 
 ### To do on the ride PC
+
+- [ ] Endless (`/Game/Endless/Endless`, tray: *Endless (Unreal)*) is new: pull, rebuild the C++
+      (new module dependency: ProceduralMeshComponent), unbundle a bundle that has
+      `Content/Endless`, start it once off the bike, then ride a few km and watch for hitches
+      as tiles stream in.
 
 - [ ] The Giant Wetland (`/Game/Giant/Giant`, tray: *Giant Wetland (Unreal)*) is new: unbundle a
       bundle made after it (it carries `Content/Giant`), start it once off the bike (first
