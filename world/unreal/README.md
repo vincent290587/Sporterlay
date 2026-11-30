@@ -129,7 +129,8 @@ Open it with the map on the command line: `UnrealEditor SporterlayWorld.uproject
 
 The Megascans (`Content/Fab`, licensed, not in the public repo) and the built levels and trees
 (`Content/Riverlands`, `Content/Transylvania`, git-ignored) and the flame pack
-(`Content/F_FreeFlameFx_Pack`) travel as a zip, ~1.3 GB:
+(`Content/F_FreeFlameFx_Pack`) travel as a zip, ~3.2 GB with the
+few generated files the levels read while running (`Generated/<world>/fires.csv`, `bats.csv`):
 
     python tools/bundle_content.py --bundle riverlands-content.zip     # on the dev box
     python tools/bundle_content.py --unbundle riverlands-content.zip   # on the ride PC
@@ -144,5 +145,31 @@ cover Sporterlay's always-on-top HUD.
 
 ## Status
 
-Written without an engine on the dev machine: **not compiled yet**. Expect a round of
-compile fixes the first time it's built.
+Compiled and run on the Windows ride PC (UE 5.9, i7-13700K, 16 GB), 2026-11-30.
+
+**First start on a new PC.** Unbundled content has no derived-data cache: the first `-game`
+start draws nothing (a black, "not responding" window) until Unreal has built textures, Nanite
+meshes and shaders. On the ride PC that took 30 min for Transylvania, 29 of them on one tree,
+`SM_Spruce_B` (2.7 M triangles, ~6.7 GB estimated for its Nanite build; a first try ran out of
+memory), then 66 s for Riverlands. Afterwards both open in ~30 s (asset registry ~11 s, level
+~7 s). So after unbundling, start each map once off the bike, e.g. `UnrealEditor
+SporterlayWorld.uproject /Game/Transylvania/Transylvania -game -RenderOffscreen` until the log
+shows a frame number other than 0. Sporterlay's tray shows that progress while a world starts.
+
+**Generated data paths.** The levels store the absolute paths of the build PC
+(`/home/.../Generated/transylvania-7/fires.csv`); `SporterlayData.h` falls back to this
+project's `Generated/<folder>/` when that path doesn't exist.
+
+### To do on the Linux box
+
+- [ ] Re-bundle (`tools/bundle_content.py --bundle`): the bundle now carries
+      `Generated/*/fires.csv` and `bats.csv`. Without them Transylvania on the ride PC has no
+      torch light and no bats (`LogFireField` / `LogBatSwarm` errors).
+- [ ] Make `SM_Spruce_B` lighter (`riverlands_trees.py`: `"Spruce_B": ("conifer",
+      "PVE_Preset_Spruce_02", 42)`): 2.7 M triangles is far more than a tree needs, and its
+      Nanite build is 29 of the 30 minutes of a first start on a new PC. Check the other trees'
+      counts too (`LogStaticMesh: Adjacency ..., tris:` in a first-start log).
+- [ ] Optionally have `trans_build.py` / `riverlands_build.py` store `csv_file` relative to the
+      project (`Generated/<world>-<seed>/...`; `SporterlayData.h` and the actors already resolve
+      relative paths) instead of absolute dev-box paths.
+- [ ] Engine: content saved by a newer engine won't load in an older one. Keep both PCs on 5.9.

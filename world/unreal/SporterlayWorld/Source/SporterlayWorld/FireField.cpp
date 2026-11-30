@@ -1,4 +1,5 @@
 #include "FireField.h"
+#include "SporterlayData.h"
 
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
@@ -18,7 +19,7 @@ AFireField::AFireField()
 void AFireField::Load()
 {
 	Fires.Reset();
-	const FString Path = FPaths::IsRelative(CsvFile) ? FPaths::Combine(FPaths::ProjectDir(), CsvFile) : CsvFile;
+	const FString Path = SporterlayDataFile(CsvFile);
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *Path))
 	{

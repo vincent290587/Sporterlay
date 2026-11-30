@@ -5,7 +5,8 @@
 
 Content/Fab is the Megascans surfaces and plants (licensed to the user, so never in the public
 repo) and Content/Riverlands is everything tools/riverlands_build.py and riverlands_trees.py made,
-the built level included, so the other PC needs neither Godot, prep nor a rebuild. Unbundling
+the built level included, so the other PC needs neither Godot, prep nor a rebuild. The few
+generated files the levels read while running (fires and bats, Generated/<world>/) go along too. Unbundling
 writes over files of the same name and leaves others alone. Run from any directory; paths are
 relative to this script.
 """
@@ -18,6 +19,8 @@ import zipfile
 PROJECT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SporterlayWorld"))
 FOLDERS = ("Content/Fab", "Content/F_FreeFlameFx_Pack", "Content/Riverlands", "Content/Transylvania")
 SKIP = (".DS_Store", "Thumbs.db")
+# read by the levels while they run (AFireField, ABatSwarm), from Generated/<world>-<seed>/
+RUNTIME = ("fires.csv", "bats.csv")
 
 
 def bundle(path):
@@ -37,6 +40,14 @@ def bundle(path):
                     z.write(full, os.path.relpath(full, PROJECT).replace(os.sep, "/"))
                     n += 1
                     size += os.path.getsize(full)
+        generated = os.path.join(PROJECT, "Generated")
+        for world in sorted(os.listdir(generated)) if os.path.isdir(generated) else []:
+            for f in RUNTIME:
+                full = os.path.join(generated, world, f)
+                if os.path.isfile(full):
+                    z.write(full, f"Generated/{world}/{f}")
+                    n += 1
+                    size += os.path.getsize(full)
     print(f"{n} files, {size / 1e6:.0f} MB -> {path} ({os.path.getsize(path) / 1e6:.0f} MB, {time.time() - t0:.0f} s)")
 
 
@@ -44,7 +55,8 @@ def unbundle(path):
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
         for name in names:
-            if ".." in name.split("/") or name.startswith("/") or not name.startswith(tuple(f + "/" for f in FOLDERS)):
+            runtime = name.startswith("Generated/") and name.count("/") == 2 and name.endswith(RUNTIME)
+            if ".." in name.split("/") or name.startswith("/") or not (runtime or name.startswith(tuple(f + "/" for f in FOLDERS))):
                 raise SystemExit(f"unexpected entry {name}: not unbundling")
         z.extractall(PROJECT)
     print(f"{path} -> {PROJECT} ({len(names)} files)")

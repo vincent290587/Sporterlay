@@ -1,4 +1,5 @@
 #include "BatSwarm.h"
+#include "SporterlayData.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -62,7 +63,7 @@ FTransform ABatSwarm::At(const FBat& B, float T) const
 void ABatSwarm::BeginPlay()
 {
 	Super::BeginPlay();
-	const FString Path = FPaths::IsRelative(CsvFile) ? FPaths::Combine(FPaths::ProjectDir(), CsvFile) : CsvFile;
+	const FString Path = SporterlayDataFile(CsvFile);
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *Path) || !BatMesh)
 	{

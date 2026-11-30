@@ -1,4 +1,5 @@
 #include "TreeField.h"
+#include "SporterlayData.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -46,7 +47,7 @@ void ATreeField::Rebuild()
 	}
 	Parts.Reset();
 
-	const FString Path = FPaths::IsRelative(CsvFile) ? FPaths::Combine(FPaths::ProjectDir(), CsvFile) : CsvFile;
+	const FString Path = SporterlayDataFile(CsvFile);
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *Path) || Lines.Num() < 2)
 	{
