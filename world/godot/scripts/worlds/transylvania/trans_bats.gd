@@ -8,8 +8,8 @@ extends RefCounted
 ## phase); the bat hunts in fast loops and eights round a point drifting along that circle.
 ## Life size: 25-45 cm across.
 
-const FLOCKS_NEAR := 25.0     # m of road between groups at the castle...
-const FLOCKS_FAR := 120.0     # ...and far from it
+const FLOCKS_NEAR := 10.0     # m of road between groups at the castle...
+const FLOCKS_FAR := 45.0      # ...and far from it (life-size bats are only seen close up)
 const NEAR := 150.0           # within this (m of road) of the castle it's densest
 const FAR := 1800.0           # beyond this it's sparsest
 
@@ -25,7 +25,7 @@ static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCa
 	var bats := []   # [centre, scale, custom]
 
 	# the two big flocks over the castle
-	for f: Array in [[Vector3(-27.0, 0.0, -26.0), 26, 58.0], [Vector3(-27.0, 0.0, 4.0), 14, 44.0]]:
+	for f: Array in [[Vector3(-27.0, 0.0, -26.0), 80, 58.0], [Vector3(-27.0, 0.0, 4.0), 45, 44.0]]:
 		for _j in int(f[1]):
 			var r := rng.randf_range(10.0, 38.0)
 			bats.append([castle._w(f[0]), _size(rng),
@@ -37,9 +37,9 @@ static func build(parent: Node3D, route: Route, castle_s: float, castle: TransCa
 		var u := absf(s - castle_s)
 		u = minf(u, route.length - u)
 		var near := 1.0 - smoothstep(NEAR, FAR, u)
-		var side := rng.randf_range(-18.0, 18.0)
+		var side := rng.randf_range(-12.0, 12.0)
 		var centre := route.position_at(s) + route.right_at(s) * side
-		var n := 1 + rng.randi() % (2 + int(near * 5.0))
+		var n := 1 + rng.randi() % (3 + int(near * 7.0))
 		for _j in n:
 			# low over the road, through the torchlight and in front of the mist (a black
 			# bat against the night sky can't be seen)
