@@ -52,9 +52,7 @@ back to the fixed-function raster, which draws the cards without their mask.
 
 ## Leftovers
 
-Four unused meshes `SM_Broadleaf_A_Bare`, `SM_Broadleaf_C_Bare`, `SM_Birch_B_Bare`,
-`SM_Twisted_B_Bare` in `/Game/Riverlands/Trees` on the Linux box (a dropped attempt, nothing
-references them; they'd travel in a new content bundle). Delete them on the Linux box.
+The four leafless `SM_*_Bare` meshes from a dropped attempt were deleted on the Linux box.
 
 Separate, still open: dead trees and snags hide their leaves with `M_Hidden` (opacity 0);
 under Nanite Foliage those leaves come back far off as voxels (see Transylvania's twisted
