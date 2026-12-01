@@ -236,6 +236,13 @@ shows a frame number other than 0. Sporterlay's tray shows that progress while a
 72 MB, like the other trees), which should take most of those 30 min away; not yet timed on
 the ride PC.
 
+**DirectX 12 needs SM6.** The engine's default for D3D12 is `PCD3D_SM5` only, and the ride PC
+then ran at SM5 (log: `Using Highest Feature Level of D3D12: SM5`): the PVE trees' leaves came
+out as solid triangles up close, burying the trunks (Nanite Foliage's masked leaf cards need
+SM6; far trees, drawn from voxels, looked fine). Linux was unaffected, since Vulkan already
+targets SM6. `DefaultEngine.ini` adds `+D3D12TargetedShaderFormats=PCD3D_SM6`; fixed
+2026-12-01, all four maps start at SM6 in 22-35 s.
+
 **Generated data paths.** The levels store `csv_file` relative to the project
 (`Generated/transylvania-7/fires.csv`, `riverlands_build.data_file`); `SporterlayData.h`
 resolves that against the project dir, and still maps an old absolute path from another PC to
@@ -244,6 +251,10 @@ this project's `Generated/<folder>/`.
 ### To do on the Linux box
 
 - [ ] Engine: content saved by a newer engine won't load in an older one. Keep both PCs on 5.9.
+- [ ] Dead trees and snags hide their leaves with `M_Hidden` (opacity 0); under Nanite Foliage
+      those leaves come back far off as voxels (Transylvania's twisted trees, faf1ed0). Real
+      fix: leafless meshes (Geometry Script `delete_triangles_by_material_id`; the material ID
+      is not the slot index, only 1 triangle matched ID 1, check the histogram).
 
 ### To do on the ride PC
 
