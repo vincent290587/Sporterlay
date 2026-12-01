@@ -222,6 +222,9 @@ namespace Endless
 		// Thread-safe: everything it reads is passed in or fixed after Setup().
 		TSharedPtr<FTile> BuildTile(FIntVector Key, const FRoadSample& Road, const TArray<FPad>& Pads) const;
 		static bool PadInside(const TArray<FPad>& Pads, double X, double Z, double Margin);
+		// The ground at one point as a tile would build it (exact road distance; tiles use a
+		// coarse one beyond 60 m), from the road points near it.
+		double GroundAt(double X, double Z, const FRoadSample& Road, const TArray<FPad>& Pads) const;
 		// EndlessScatter: plants and rocks on a near tile (same rules as Godot's, its own
 		// random numbers, so not the very same spots).
 		void Scatter(const FTile& T, const FRoadSample& Road, const TArray<FPad>& Pads, TArray<FProp>& Out) const;

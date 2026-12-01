@@ -12,6 +12,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "ProceduralMeshComponent.h"
 #include "RiderPawn.h"
@@ -29,6 +30,14 @@ namespace
 	constexpr double RoadChunk = 200.0;
 	constexpr double RoadKeep = 6000.0;     // road kept either side: far tiles need to know where it goes
 	constexpr double RoadReachForTiles = 1400.0;
+	// EndlessLandmarks
+	constexpr double BuildAt = 2500.0;
+	constexpr double DropAt = 800.0;
+	constexpr double CastleOff = 115.0;
+	constexpr double CastleRise = 38.0;
+	constexpr double VillageHalf = 150.0;
+	constexpr double LakeOff = 72.0;
+	constexpr double LakeR = 52.0;
 
 	// Godot metres (x, y up, z) to Unreal cm (X = x, Y = z, Z = y)
 	FVector ToUnreal(const FVector3f& P)
@@ -86,6 +95,7 @@ void AEndlessWorld::Setup()
 	FParse::Value(FCommandLine::Get(), TEXT("seed="), Seed);
 	Land.Setup(Seed);
 	Route.Setup(Seed, &Land);
+	Pads = MakeShared<const TArray<FPad>>();
 	BuildKindTable();
 	bReady = true;
 	FString Plan;
@@ -298,7 +308,9 @@ void AEndlessWorld::Prime(double S)
 void AEndlessWorld::Update(double S)
 {
 	Route.Ensure(S + RoadKeep);
+	PlanLandmarks(S + RoadKeep - 200.0);
 	Route.Trim(S - RoadKeep);
+	UpdateLandmarks(S);
 	UpdateRoads(S);
 	if (FMath::Abs(S - WantAt) > 40.0)
 	{
@@ -382,14 +394,14 @@ void AEndlessWorld::StartTile(FIntVector Key)
 	Route.PointsNear(Lo, Lo + FVector2D(Size, Size), RoadReachForTiles, *Road, bFar ? 4 : 1);
 	const FLand* L = &Land;
 	TSharedPtr<const FKindTable> Table = KindTable;
-	Tasks.Add(Key, UE::Tasks::Launch(TEXT("EndlessTile"), [L, Key, Road, Table]()
+	TSharedPtr<const TArray<FPad>> TilePads = Pads;
+	Tasks.Add(Key, UE::Tasks::Launch(TEXT("EndlessTile"), [L, Key, Road, Table, TilePads]()
 	{
-		const TArray<FPad> Pads;
-		TSharedPtr<FTile> T = L->BuildTile(Key, *Road, Pads);
+		TSharedPtr<FTile> T = L->BuildTile(Key, *Road, *TilePads);
 		if (!T->bFar && Table.IsValid())
 		{
 			TArray<FProp> Props;
-			L->Scatter(*T, *Road, Pads, Props);
+			L->Scatter(*T, *Road, *TilePads, Props);
 			FLand::Place(*T, Props, *Table);
 		}
 		return T;
@@ -652,6 +664,215 @@ void AEndlessWorld::BuildRoad(int32 Chunk, UProceduralMeshComponent* Mesh)
 	Mesh->CreateMeshSection(0, Verts, Tris, Normals, UVs, NoColors, NoTangents, false);
 	Mesh->SetMaterial(0, RoadMaterial);
 	Mesh->SetCastShadow(false);
+}
+
+void AEndlessWorld::AddPad(double X, double Z, double Radius, double Height, double Falloff)
+{
+	TSharedPtr<TArray<FPad>> List = MakeShared<TArray<FPad>>(*Pads);
+	List->Add({FVector2f((float)X, (float)Z), (float)Radius, (float)Height, (float)Falloff});
+	Pads = List;
+}
+
+double AEndlessWorld::LandmarkRand(int32 I, int32 K) const
+{
+	FRng R;
+	R.Seed(HashCombine(HashCombine(GetTypeHash(Seed), GetTypeHash(I)), GetTypeHash(K + 7000)));
+	return R.Randf();
+}
+
+void AEndlessWorld::Plan(double S, FName Kind, const FVector3f& OriginM, const FVector3f& XM)
+{
+	FPlanned P;
+	P.S = S;
+	P.Kind = Kind;
+	P.Origin = ToUnreal(OriginM);
+	P.X = FVector(XM.X, XM.Z, 0.0).GetSafeNormal();
+	Planned.Add(MoveTemp(P));
+	UE_LOG(LogEndless, Display, TEXT("Endless: landmark %s at %.1f km%s"), *Kind.ToString(), S / 1000.0,
+		Landmarks.Contains(Kind) ? TEXT("") : TEXT(" (no kit: ground only)"));
+}
+
+// EndlessLandmarks.plan_up_to
+void AEndlessWorld::PlanLandmarks(double SMax)
+{
+	auto Gap = [this](int32 I) { return Endless::Lerp(10000.0, 20000.0, LandmarkRand(I, 0)); };
+	if (NextLandmarkS == 0.0)
+	{
+		NextLandmarkS = Gap(0) * 0.6;   // the first one comes a little sooner
+	}
+	const FBiomes& Bi = Land.Biomes;
+	while (NextLandmarkS < SMax)
+	{
+		double S = NextLandmarkS;
+		const int32 B = Bi.Kinds[Bi.Segment(S)];
+		// villages and lakes want flat ground in their own biome: the nearest such spot within
+		// 6 km either way, or none
+		if (B == Valley || B == Autumn)
+		{
+			double Found = -1.0;
+			for (int32 K = 0; K < 25 && Found < 0.0; ++K)
+			{
+				for (double Sign : {1.0, -1.0})
+				{
+					const double T = S + Sign * K * 250.0;
+					const bool bClear = Land.Climbs.OnClimb(T - VillageHalf - 100.0) + Land.Climbs.OnClimb(T + VillageHalf + 100.0) + Land.Climbs.OnClimb(T) == 0.0;
+					const bool bSame = Bi.Kinds[Bi.Segment(T - VillageHalf - 400.0)] == B && Bi.Kinds[Bi.Segment(T + VillageHalf + 400.0)] == B;
+					if (Found < 0.0 && bClear && bSame && T > NextLandmarkS - 6000.0)
+					{
+						Found = T;
+					}
+				}
+			}
+			if (Found < 0.0)
+			{
+				++LandmarkIndex;
+				NextLandmarkS = S + Gap(LandmarkIndex);
+				continue;
+			}
+			S = Found;
+		}
+		const FVector3f P = Route.PositionAt(S);
+		const FVector3f Right = Route.RightAt(S);
+		const FVector3f Fwd = Route.TangentAt(S);
+		const float Side = LandmarkRand(LandmarkIndex, 1) < 0.5 ? -1.0f : 1.0f;
+		switch (B)
+		{
+		case Dusk:
+		{
+			const FVector3f C = P + Right * Side * CastleOff;
+			const float H = P.Y + CastleRise;
+			AddPad(C.X, C.Z, 80.0, H, 38.0);
+			Plan(S, TEXT("castle"), FVector3f(C.X, H, C.Z), Fwd);
+			break;
+		}
+		case Canyon:
+		{
+			Plan(S, TEXT("gate"), P, Fwd);
+			const double Fs = S + 260.0;
+			const FVector3f Fp = Route.PositionAt(Fs);
+			const FVector3f Fr = Route.RightAt(Fs) * Side;
+			const FVector3f Fc = Fp + Fr * 45.0f;
+			AddPad(Fc.X, Fc.Z, 26.0, Fp.Y, 18.0);
+			Plan(Fs, TEXT("fort"), FVector3f(Fc.X, Fp.Y, Fc.Z), Fr);
+			break;
+		}
+		case Valley:
+			if (Landmarks.Contains(TEXT("village")))
+			{
+				for (double A = S - VillageHalf - 30.0; A <= S + VillageHalf + 30.0; A += 22.0)
+				{
+					const FVector3f Q = Route.PositionAt(A);
+					AddPad(Q.X, Q.Z, 42.0, Q.Y - 0.1, 26.0);
+				}
+				Plan(S, TEXT("village"), P, Fwd);
+			}
+			break;
+		default:
+		{
+			const FVector3f Lc = P + Right * Side * LakeOff;
+			AddPad(Lc.X, Lc.Z, LakeR, P.Y - 7.0, 22.0);
+			Plan(S, TEXT("lake"), FVector3f(Lc.X, P.Y, Lc.Z), -Right * Side);
+			break;
+		}
+		}
+		++LandmarkIndex;
+		NextLandmarkS = S + Gap(LandmarkIndex);
+	}
+	// a marker on every col's summit
+	const FClimbs& Cl = Land.Climbs;
+	while (NextSummit < Cl.Starts.Num() && Cl.Starts[NextSummit] <= SMax)
+	{
+		const double Ss = Cl.Starts[NextSummit] + Cl.Ups[NextSummit] + FClimbs::Summit * 0.5;
+		if (Ss > SMax)
+		{
+			break;
+		}
+		const FVector3f Sp = Route.PositionAt(Ss);
+		const FVector3f Sr = Route.RightAt(Ss);
+		Plan(Ss, TEXT("summit"), Sp + Sr * (float)(HalfWidth + 4.5), Sr);
+		++NextSummit;
+	}
+}
+
+void AEndlessWorld::UpdateLandmarks(double S)
+{
+	for (FPlanned& P : Planned)
+	{
+		const double D = P.S - S;
+		if (!P.bBuilt && D < BuildAt && D > -DropAt)
+		{
+			BuildLandmark(P);
+		}
+		else if (P.bBuilt && (D < -DropAt || D > BuildAt + 500.0))
+		{
+			for (UStaticMeshComponent* C : P.Built)
+			{
+				if (C)
+				{
+					C->DestroyComponent();
+				}
+			}
+			P.Built.Reset();
+			P.bBuilt = false;
+		}
+	}
+	Planned.RemoveAll([S](const FPlanned& P) { return !P.bBuilt && P.S - S < -DropAt; });
+}
+
+void AEndlessWorld::BuildLandmark(FPlanned& P)
+{
+	P.bBuilt = true;
+	const FLandmarkKit* Kit = Landmarks.Find(P.Kind);
+	if (!Kit)
+	{
+		return;
+	}
+	const FTransform Frame(FRotationMatrix::MakeFromXZ(P.X, FVector::UpVector).ToQuat(), P.Origin);
+	FRoadSample Road;
+	bool bRoad = false;
+	for (const FLandmarkPiece& Piece : Kit->Pieces)
+	{
+		if (!Piece.Mesh)
+		{
+			continue;
+		}
+		FTransform W = Piece.Local * Frame;
+		if (Piece.bOnGround)
+		{
+			if (!bRoad)
+			{
+				const FVector2D C(P.Origin.X / 100.0, P.Origin.Y / 100.0);
+				Route.PointsNear(C - FVector2D(300.0, 300.0), C + FVector2D(300.0, 300.0), 200.0, Road);
+				bRoad = true;
+			}
+			FVector L = W.GetLocation();
+			L.Z = Land.GroundAt(L.X / 100.0, L.Y / 100.0, Road, *Pads) * 100.0 + Piece.Local.GetLocation().Z;
+			W.SetLocation(L);
+		}
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetStaticMesh(Piece.Mesh);
+		for (int32 I = 0; I < Piece.Materials.Num(); ++I)
+		{
+			if (Piece.Materials[I])
+			{
+				C->SetMaterial(I, Piece.Materials[I]);
+			}
+		}
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCanEverAffectNavigation(false);
+		C->SetCastShadow(Piece.bShadows);
+		C->SetupAttachment(RootComponent);
+		C->SetUsingAbsoluteLocation(true);
+		C->SetUsingAbsoluteRotation(true);
+		C->SetUsingAbsoluteScale(true);
+		C->RegisterComponent();
+		C->SetWorldTransform(W);
+		UE_LOG(LogEndless, Verbose, TEXT("  %s: bounds at %s, extent %s (frame at %s)"), *Piece.Mesh->GetName(),
+			*C->Bounds.Origin.ToString(), *C->Bounds.BoxExtent.ToString(), *P.Origin.ToString());
+		P.Built.Add(C);
+	}
+	UE_LOG(LogEndless, Display, TEXT("Endless: built %s at %.1f km (%d pieces)"), *P.Kind.ToString(), P.S / 1000.0, P.Built.Num());
 }
 
 FString AEndlessWorld::DescribeSeed(int32 InSeed)

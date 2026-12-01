@@ -9,6 +9,7 @@ and lights, Riverlands' post process and haze, the ground and road materials, an
 EndlessWorld actor. The seed is the actor's (7), or -seed= on the command line.
 """
 
+import json
 import math
 import os
 import sys
@@ -305,6 +306,9 @@ def hidden_material():
     return m
 
 
+SANDSTONE_MAT = None
+
+
 def kinds():
     out, missing = {}, []
     leaves = {"bare": hidden_material()}
@@ -331,7 +335,9 @@ def kinds():
         for m in meshes:
             if m.get_path_name().startswith(PLANTS) or m.get_path_name().startswith(M3D):
                 rb.allow_instancing(m)
-            if tint:
+            if name in ("hoodoo", "sandrock") and SANDSTONE_MAT:
+                per_mesh.append(SANDSTONE_MAT)
+            elif tint:
                 key = (tint, m.get_name())
                 if key not in clumps:
                     clumps[key] = rb.clump_material(f"{MATS}/M_Clump_{tint}_{m.get_name()}", *CLUMP_TIPS[tint])
@@ -347,6 +353,237 @@ def kinds():
         k.set_editor_property("shadows", shadows)
         out[name] = k
     log(f"prop kinds: {len(out)}" + (f", missing meshes: {', '.join(missing)}" if missing else ""))
+    return out
+
+
+# --- landmarks (AEndlessWorld.Landmarks; planned where Godot's EndlessLandmarks puts them) ---
+TRANS = "/Game/Transylvania"
+TRANS_DATA = os.path.join(rb.PROJECT, "Generated", "transylvania-7", "landscape.json")
+CASTLE_MESHES = ["SM_CastleStone", "SM_CastleRoof", "SM_Windows_dark", "SM_Windows_warm", "SM_Windows_blood"]
+WALL = rb.ms3d("Japanese_Stone_Wall_ud0sdajfa")
+PILLAR = rb.ms3d("Japanese_Stone_Pillar_uddocimqx")
+RUBBLE = rb.ms3d("Limestone_Rubble_ubxbejwda")
+GUIDEPOST = "/Game/Fab/Guideposts/guideposts/StaticMeshes/guideposts"
+PLANKS, BEAMS = "/Game/Riverlands/Materials/M_BridgePlanks", "/Game/Riverlands/Materials/M_BridgeBeams"
+CUBE = "/Engine/BasicShapes/Cube"
+LAKE_R, LAKE_LEVEL = 52.0, -1.6   # EndlessLandmarks.LAKE_R; the water under the frame (road height)
+
+
+def rotz(v, yaw_deg):
+    a = math.radians(yaw_deg)
+    return (v[0] * math.cos(a) - v[1] * math.sin(a), v[0] * math.sin(a) + v[1] * math.cos(a), v[2])
+
+
+def piece(mesh, at_m, yaw=0.0, scale=(1.0, 1.0, 1.0), mats=None, shadows=True, ground=False, anchor=True):
+    """A landmark piece: with anchor, the middle of the mesh's footprint and its lowest point
+    go to at_m (m, the landmark's frame); else its pivot does."""
+    if isinstance(scale, (int, float)):
+        scale = (scale, scale, scale)
+    off = (0.0, 0.0, 0.0)
+    if anchor:
+        b = mesh.get_bounding_box()
+        c = ((b.min.x + b.max.x) / 2 * scale[0], (b.min.y + b.max.y) / 2 * scale[1], b.min.z * scale[2])
+        off = rotz(c, yaw)
+    loc = unreal.Vector(at_m[0] * 100 - off[0], at_m[1] * 100 - off[1], at_m[2] * 100 - off[2])
+    p = unreal.LandmarkPiece()
+    p.set_editor_property("mesh", mesh)
+    p.set_editor_property("local", unreal.Transform(loc, unreal.Rotator(0, 0, yaw), unreal.Vector(*scale)))
+    if mats:
+        p.set_editor_property("materials", mats)
+    p.set_editor_property("shadows", shadows)
+    p.set_editor_property("on_ground", ground)
+    return p
+
+
+def size_of(mesh):
+    b = mesh.get_bounding_box()
+    return ((b.max.x - b.min.x) / 100, (b.max.y - b.min.y) / 100, (b.max.z - b.min.z) / 100)
+
+
+def kit(pieces):
+    k = unreal.LandmarkKit()
+    k.set_editor_property("pieces", [p for p in pieces if p])
+    return k
+
+
+def castle_kit():
+    """Transylvania's castle (its meshes are in that level's coordinates): moved so its centre
+    is the frame's origin (the crag's top) and turned so its forward runs along the road."""
+    info = json.load(open(TRANS_DATA))
+    c, f = info["castle_centre_cm"], info["castle_fwd"]
+    yaw = -math.degrees(math.atan2(f[1], f[0]))
+    loc = rotz((-c[0], -c[1], -c[2]), yaw)
+    out = []
+    for name in CASTLE_MESHES:
+        mesh = rb.load(f"{TRANS}/{name}")
+        if not mesh:
+            continue
+        p = unreal.LandmarkPiece()
+        p.set_editor_property("mesh", mesh)
+        p.set_editor_property("local", unreal.Transform(unreal.Vector(*loc), unreal.Rotator(0, 0, yaw), unreal.Vector(1, 1, 1)))
+        p.set_editor_property("shadows", "Windows" not in name)
+        out.append(p)
+    return kit(out) if out else None
+
+
+GATE_CLIFF = rb.ms3d("Desert_Western_Cliff_Layered_XL_14_vjrmfb1ab")
+WORLD_ALIGNED = "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"
+WORLD_ALIGNED_NORMAL = "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedNormal"
+SANDSTONE_TINT = (1.25, 0.78, 0.55)   # x the layered rock's albedo: the canyon's red sandstone
+SANDSTONE_TILE_CM = 800.0
+
+
+def sandstone_material(path):
+    """The sandstone scans came out near black here: the canyon's layered rock projected from
+    the three world axes (no UVs), tinted red, for the gate and the canyon's rocks."""
+    t = {k: rb.load(f"{rb.MS}/{GROUND_TEX['rock'][0]}_{k}") for k in ("B", "N")}
+    if not all(t.values()):
+        return None
+    m = rb.fresh(path, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("used_with_instanced_static_meshes", True)
+    m.set_editor_property("used_with_nanite", True)
+    outs = []
+    for k, func, y in (("B", WORLD_ALIGNED, 0), ("N", WORLD_ALIGNED_NORMAL, 400)):
+        to = node(m, unreal.MaterialExpressionTextureObject, -900, y, texture=t[k])
+        if k == "N":
+            to.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        size = node(m, unreal.MaterialExpressionConstant3Vector, -900, y + 120,
+                    constant=unreal.LinearColor(SANDSTONE_TILE_CM, SANDSTONE_TILE_CM, SANDSTONE_TILE_CM, 1))
+        f = node(m, unreal.MaterialExpressionMaterialFunctionCall, -600, y)
+        f.set_material_function(rb.load(func))
+        wire(m, to, f, "TextureObject")
+        wire(m, size, f, "TextureSize")
+        outs.append(f)
+    tint = node(m, unreal.MaterialExpressionMultiply, -300, 0)
+    wire(m, outs[0], tint, "A", "XYZ Texture")
+    wire(m, node(m, unreal.MaterialExpressionConstant3Vector, -450, 150, constant=unreal.LinearColor(*SANDSTONE_TINT, 1)), tint, "B")
+    mel.connect_material_property(tint, "", MP.MP_BASE_COLOR)
+    mel.connect_material_property(outs[1], "XYZ Texture", MP.MP_NORMAL)
+    m.set_editor_property("tangent_space_normal", False)
+    mel.connect_material_property(rb.scalar(m, 0.9, -300, 300), "", MP.MP_ROUGHNESS)
+    mel.recompile_material(m)
+    return m
+GATE_HEIGHT_M = 26.0
+
+
+def gate_kit():
+    """The canyon's arch (Godot's CanyonRocks._arch): no arch here, so a gate of two layered
+    sandstone cliffs either side of the road, their long side along it, the second turned round
+    (the large sandstone scan leant out over the road)."""
+    mesh = rb.load(GATE_CLIFF)
+    if not mesh:
+        return None
+    sx, sy, sz = size_of(mesh)
+    log(f"gate cliff: {sx:.1f} x {sy:.1f} x {sz:.1f} m")
+    out = []
+    for side, along, turn in ((1, -6.0, 0.0), (-1, 7.0, 180.0)):
+        yaw = (0.0 if sx >= sy else 90.0) + turn
+        depth = min(sx, sy)
+        s = GATE_HEIGHT_M / sz
+        inner = ROAD_HALF_WIDTH_M + ROAD_SHOULDER_M + 3.0
+        out.append(piece(mesh, (along, side * (inner + depth * s / 2), -2.5), yaw, s,
+                         [SANDSTONE_MAT] if SANDSTONE_MAT else None, ground=True))
+    return kit(out)
+
+
+def fort_kit():
+    """The canyon's ruined fort: a yard of broken stone walls with gaps, two stumps of towers,
+    rubble (Godot's comes from the Raft pack, which this side doesn't have)."""
+    wall, pillar, rubble = rb.load(WALL), rb.load(PILLAR), rb.load(RUBBLE)
+    if not wall:
+        return None
+    import random
+    rng = random.Random(17)
+    stone = [SANDSTONE_MAT] if SANDSTONE_MAT else None   # built from the canyon's own stone
+    out = []
+    wx, wy, wz = size_of(wall)
+    along_x = wx >= wy
+    seg = max(wx, wy)
+    half = 12.0
+    for side in range(4):
+        a = side * 90.0
+        t = -half + seg * 0.5
+        while t < half:
+            if rng.random() > 0.3:   # a gap now and then
+                h = 3.5 * rng.uniform(0.55, 1.1) / wz
+                s = 3.5 / wz
+                pos = rotz((t, half, 0.0), a)
+                out.append(piece(wall, pos, a + (0.0 if along_x else 90.0) + rng.uniform(-3, 3), (s, s, h), stone, ground=True))
+            elif rubble:
+                rs = 1.2 / size_of(rubble)[2]
+                out.append(piece(rubble, rotz((t, half, 0.0), a), rng.uniform(0, 360), rs, stone, ground=True))
+            t += seg * 3.5 / wz * 1.02
+    if pillar:
+        ps = 7.0 / size_of(pillar)[2]
+        for corner in ((-half, -half), (half, half)):
+            out.append(piece(pillar, (corner[0], corner[1], -0.3), rng.uniform(0, 90), (ps * 2.5, ps * 2.5, ps), stone, ground=True))
+    return kit(out)
+
+
+def water_disc(material, radius_m, segments=64):
+    """A flat disc mesh for the lake (an engine cylinder squashed flat glared white: its
+    normals don't survive a 1:6600 scale)."""
+    import struct
+    folder = os.path.join(rb.PROJECT, "Generated", "endless")
+    os.makedirs(folder, exist_ok=True)
+    r = radius_m * 100.0
+    verts = [(0.0, 0.0, 0.0)] + [(r * math.cos(2 * math.pi * k / segments), r * math.sin(2 * math.pi * k / segments), 0.0)
+                                 for k in range(segments)]
+    # front faces up: clockwise seen from above with y down the screen (riverlands_prep's ribbon)
+    tris = [(0, 1 + k, 1 + (k + 1) % segments) for k in range(segments)]
+    vf, tf = os.path.join(folder, "lake_verts.f32"), os.path.join(folder, "lake_tris.i32")
+    with open(vf, "wb") as f:
+        f.write(b"".join(struct.pack("<3f", *v) for v in verts))
+    with open(tf, "wb") as f:
+        f.write(b"".join(struct.pack("<3i", *t) for t in tris))
+    mesh = unreal.WorldTools.mesh_from_buffers(vf, tf, f"{ASSETS}/SM_Lake", material, 1000.0)
+    eal.save_loaded_asset(mesh)
+    return mesh
+
+
+def lake_kit(water):
+    """The autumn lake (EndlessLandmarks._lake): water over the hollow the pad digs, a jetty of
+    planks on posts from the near shore (towards the road, +X)."""
+    cube = rb.load(CUBE)
+    out = [piece(water_disc(water, LAKE_R + 14.0), (0, 0, LAKE_LEVEL), 0, 1.0, None, False, anchor=False)]
+    planks, beams = rb.load(PLANKS), rb.load(BEAMS)
+    shore = LAKE_R - 2.0
+    deck = LAKE_LEVEL + 0.55
+    for k in range(9):
+        x = shore - k * 2.0
+        out.append(piece(cube, (x, 0, deck - 0.12), 0, (2.0, 2.2, 0.12), [planks] if planks else None))
+        if k % 2 == 0:
+            for y in (-0.9, 0.9):
+                out.append(piece(cube, (x, y, deck - 3.2), 0, (0.22, 0.22, 3.1), [beams] if beams else None))
+    return kit(out)
+
+
+def summit_kit():
+    """A cairn of four stacked boulders on the shoulder at a col's summit, a guidepost beside it."""
+    out, z = [], 0.0
+    for k, h in enumerate((1.0, 0.8, 0.6, 0.45)):
+        mesh = rb.load(ROCKS[k % len(ROCKS)])
+        if not mesh:
+            continue
+        s = h / size_of(mesh)[2]
+        out.append(piece(mesh, (0.0, 0.0, z - 0.15), k * 77.0, s, ground=True))
+        z += h * 0.75
+    post = rb.load(GUIDEPOST)
+    if post:
+        out.append(piece(post, (1.6, 1.2, -0.1), 90.0, ground=True))
+    return kit(out)
+
+
+def landmarks():
+    out = {}
+    water = rb.water_material(f"{MATS}/M_Water")
+    for name, make in (("castle", castle_kit), ("gate", gate_kit), ("fort", fort_kit),
+                       ("lake", lambda: lake_kit(water)), ("summit", summit_kit)):
+        k = make()
+        if k:
+            out[name] = k
+    counts = [f"{n} {len(k.get_editor_property('pieces'))}" for n, k in out.items()]
+    log("landmarks: " + ", ".join(counts))
     return out
 
 
@@ -382,7 +619,10 @@ def main():
     world.set_editor_property("ground_material", ground_material(f"{MATS}/M_Ground"))
     world.set_editor_property("road_material", rb.road_material(f"{MATS}/M_Road", ROAD_HALF_WIDTH_M, ROAD_SHOULDER_M))
     world.set_editor_property("road_shoulder", ROAD_SHOULDER_M)
+    global SANDSTONE_MAT
+    SANDSTONE_MAT = sandstone_material(f"{MATS}/M_Sandstone")
     world.set_editor_property("kinds", kinds())
+    world.set_editor_property("landmarks", landmarks())
     rb.levels.save_current_level()
     eal.save_directory(ASSETS, only_if_is_dirty=True, recursive=True)
     log("saved")

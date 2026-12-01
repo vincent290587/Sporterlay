@@ -185,11 +185,22 @@ passes the tray's seed as `-seed=`):
   trees (autumn, bare and sage leaves), Megascans rocks, ferns and flowers, Riverlands' grass
   clumps in per-biome colours. No cacti (saguaros are left out, barrels and pears are Zamia
   palms).
-- Not ported yet: the landmarks (village, lake, castle on a crag, arch and fort, summit
-  cairns); Godot builds them from its own asset packs.
+- Landmarks are planned where `EndlessLandmarks` puts them (every 10-20 km by biome, kept off
+  the cols, the ground levelled or raised for them through the same pads, so the scatter leaves
+  a clearing) and built from kits of pieces (`AEndlessWorld.Landmarks`, set by
+  `endless_build.py`), from Unreal assets already in the project: Transylvania's castle on a
+  crag 115 m off the road (dusk forest); in the canyon a gate of two layered sandstone cliffs
+  where Godot has a natural arch, and a ruined fort of stone walls, rubble and tower stumps
+  (both in a world-aligned sandstone material: the scans came out near black); an autumn lake
+  in a dug hollow with a plank jetty on posts; a cairn of boulders and a guidepost on every
+  col's summit. Their spacing comes from their own random numbers, not Godot's. Seed 7 has
+  castles at 10.7, 29.4, 47.8 km, gate and fort at 108.7 km, summits at 8.3, 28.5, 46.4 km
+  and no lake in 125 km (seed 11 has one at 45.8 km).
+- Not ported: the valley's village (no house assets here; to come from a Fab village kit),
+  and Godot's boathouse and raft at the lake.
 
 Dev box (7900 XT, 1080p), riding at 300 W: valley 133 fps (1 % low 96), dusk forest 135 (97),
-canyon 152 (106).
+canyon 152 (106); the same with the landmarks (castle, gate and fort in view).
 
 ## Running on the ride PC
 

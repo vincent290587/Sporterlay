@@ -516,6 +516,34 @@ namespace Endless
 		return false;
 	}
 
+	double FLand::GroundAt(double X, double Z, const FRoadSample& Road, const TArray<FPad>& Pads) const
+	{
+		double Best = 1e18;
+		int32 BestQ = -1;
+		for (int32 Q = 0; Q < Road.P.Num(); ++Q)
+		{
+			const double Dx = Road.P[Q].X - X, Dz = Road.P[Q].Z - Z;
+			const double D2 = Dx * Dx + Dz * Dz;
+			if (D2 < Best)
+			{
+				Best = D2;
+				BestQ = Q;
+			}
+		}
+		if (BestQ < 0)
+		{
+			return Natural(X, Z, 1.0e4, Biomes.Weights(0.0), 0.0, Pads);
+		}
+		const double Rd = FMath::Sqrt(Best);
+		const double S = Road.S[BestQ];
+		double H = Natural(X, Z, Rd, Biomes.Weights(S), S, Pads);
+		if (Rd < RoadReach)
+		{
+			H = Lerp(Road.P[BestQ].Y - 0.15, H, SmoothStep(HalfWidth + 6.0, RoadReach, Rd));
+		}
+		return H;
+	}
+
 	namespace
 	{
 		constexpr double Cell = 7.0;
