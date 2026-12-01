@@ -162,7 +162,8 @@ def _godot_candidates() -> list[Path]:
     for r in roots:
         if r.is_dir():
             for pat in pats:
-                found += [p for p in r.glob(pat) if p.is_file() and "console" not in p.name.lower()]
+                found += [p for p in r.glob(pat) if p.is_file() and "console" not in p.name.lower()
+                          and (sys.platform == "win32" or os.access(p, os.X_OK))]  # not the downloaded .zip
     found.sort(key=lambda p: p.name, reverse=True)   # newest version first
     return found
 
