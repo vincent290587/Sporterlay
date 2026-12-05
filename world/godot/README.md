@@ -154,8 +154,8 @@ around the rider is generated as they ride and dropped behind them. The same
   models made once from all our worlds.
 - **`EndlessSky`** + `journey_sky.gdshader`: sky, sun or moon, ambient and fog
   blended every frame from the biomes' looks (day sky and dusk sky in one shader).
-- **Time of day** (`EndlessSky`): the sun climbs from mid-morning to noon and sinks
-  to a golden evening over ~2 h 20 of riding (only while moving), then stays there:
+- **Time of day** (`EndlessSky`): the sun climbs from early morning to noon and sinks
+  to a golden evening over 1 h 30 of riding (only while moving), then stays there:
   its height and bearing, and warm low light, sky and clouds morning and evening.
   The dusk forest keeps its moon. `--tod=0..1` fixes it (0 morning, 0.5 noon, 1
   evening).

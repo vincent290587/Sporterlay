@@ -3,7 +3,7 @@ extends Node3D
 ## The endless world's sky, sun (or moon), ambient light and fog, blended every frame
 ## from the biomes' looks by where the rider is on the road (EndlessBiomes.weights),
 ## with the time of day (the sun climbs from mid-morning to noon and sinks to a golden
-## evening over DAY_S of riding, then stays there; the dusk forest keeps its moon) and
+## evening over DAY_S (1 h 30) of riding, then stays there; the dusk forest keeps its moon) and
 ## the weather (EndlessWeather) laid over them.
 
 ## Per biome: sky top/horizon/ground, light colour/energy/pitch/yaw, sun-in-sky
@@ -46,8 +46,8 @@ var _wind := Vector2.ZERO
 ## Time of day, 0 morning, 0.5 noon, 1 golden evening; `--tod=0.9` fixes it.
 var tod := TOD_START
 var _tod_fixed := false
-const DAY_S := 8400.0          # riding time from TOD_START to evening (~2 h 20)
-const TOD_START := 0.12
+const DAY_S := 5400.0          # riding time from TOD_START to evening (1 h 30)
+const TOD_START := 0.05
 const MORNING := Color(1.0, 0.84, 0.70)
 const EVENING := Color(1.0, 0.70, 0.42)
 var _rain_mat: StandardMaterial3D
