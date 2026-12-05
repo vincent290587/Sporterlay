@@ -99,12 +99,46 @@ func setup(seed: int) -> void:
 			kinds["rock%d" % v] = {"mesh": Meshes.rock(_rng), "mat": toon, "far": VISIBLE, "shadows": true, "lod": "boulders"}
 		kinds["fern"] = {"mesh": Meshes.fern(_rng), "mat": grass, "far": 130.0, "shadows": false, "lod": "ferns"}
 
+	# the wetland's water plants
+	kinds["reeds"] = {"mesh": Meshes.reeds(_rng), "mat": grass, "far": 220.0, "shadows": false, "lod": "grass"}
+	kinds["lily"] = {"mesh": lily_pads(_rng), "mat": toon, "far": 200.0, "shadows": false, "lod": "ferns"}
+
 	# grass: the valley's four types, flowers, all tinted per instance
 	kinds["grass_short"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_SHORT), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
 	kinds["grass_mid"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_AVERAGE), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
 	kinds["grass_tall"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_TALL), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
 	kinds["flowers_y"] = {"mesh": Meshes.flowers(_rng, Color(1.0, 0.82, 0.18)), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
 	kinds["flowers_p"] = {"mesh": Meshes.flowers(_rng, Color(0.62, 0.40, 0.85)), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
+
+
+## A few lily pads round one spot, flat on the water (one or two in flower).
+static func lily_pads(rng: RandomNumberGenerator) -> ArrayMesh:
+	var b := MeshBuilder.new()
+	for _k in 7:
+		var a := rng.randf() * TAU
+		var r := sqrt(rng.randf()) * 1.4
+		var c := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var rad := rng.randf_range(0.18, 0.38)
+		var notch := rng.randf() * TAU
+		var col := Color(0.26, 0.44, 0.16).lerp(Color(0.42, 0.62, 0.24), rng.randf())
+		var centre := b.add(c + Vector3(0.0, 0.03, 0.0), Vector3.UP, col)
+		var ring := []
+		for q in 11:
+			var t := notch + 0.35 + q * (TAU - 0.7) / 10.0
+			ring.append(b.add(c + Vector3(cos(t) * rad, 0.03, sin(t) * rad), Vector3.UP, col.darkened(0.08)))
+		for q in 10:
+			b.tri(centre, ring[q], ring[q + 1])
+		if rng.randf() < 0.25:
+			var f := c + Vector3(0.0, 0.05, 0.0)
+			var white := Color(0.98, 0.92, 0.95)
+			var fc := b.add(f + Vector3(0.0, 0.08, 0.0), Vector3.UP, Color(1.0, 0.86, 0.3))
+			var petals := []
+			for q in 6:
+				var t := q * TAU / 6.0
+				petals.append(b.add(f + Vector3(cos(t) * 0.12, 0.04, sin(t) * 0.12), Vector3.UP, white))
+			for q in 6:
+				b.tri(fc, petals[q], petals[(q + 1) % 6])
+	return b.commit()
 
 
 ## Turns one kind's instancer into nodes under `parent`.

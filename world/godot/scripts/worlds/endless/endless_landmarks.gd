@@ -81,6 +81,8 @@ func plan_up_to(s_max: float) -> void:
 						land.add_pad(Vector2(q.x, q.z), 42.0, q.y - 0.1, 26.0)
 						a += 22.0
 					_plan(s, "village", {"side": side})
+			EndlessBiomes.WETLAND, EndlessBiomes.ALPINE:
+				pass   # their scenes come along the road (roadside scenes)
 			_:
 				var lc := p + right * side * LAKE_OFF
 				land.add_pad(Vector2(lc.x, lc.z), LAKE_R, p.y - 7.0, 22.0)

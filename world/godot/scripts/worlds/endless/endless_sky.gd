@@ -22,6 +22,16 @@ const LOOKS := [
 	 "light": Color(1.0, 0.74, 0.46), "energy": 1.45, "pitch": -24.0, "yaw": 70.0, "sun_sky": Color(1.0, 0.70, 0.38),
 	 "cloud": Color(0.92, 0.62, 0.50), "ambient": Color(0.52, 0.52, 0.70), "ambient_energy": 0.5,
 	 "fog": Color(0.96, 0.76, 0.56), "fog_density": 0.00032, "saturation": 1.12, "night": 0.0},
+	# wetland: a soft, hazy morning over still water
+	{"top": Color(0.42, 0.57, 0.72), "horizon": Color(0.82, 0.86, 0.82), "ground": Color(0.62, 0.68, 0.64),
+	 "light": Color(1.0, 0.94, 0.82), "energy": 1.0, "pitch": -30.0, "yaw": 20.0, "sun_sky": Color(1.0, 0.92, 0.78),
+	 "cloud": Color(0.82, 0.84, 0.86), "ambient": Color(0.62, 0.70, 0.74), "ambient_energy": 0.6,
+	 "fog": Color(0.78, 0.84, 0.80), "fog_density": 0.0008, "saturation": 1.0, "night": 0.0},
+	# alpine: deep blue, crisp and clear, a high sun
+	{"top": Color(0.16, 0.40, 0.86), "horizon": Color(0.70, 0.84, 0.97), "ground": Color(0.70, 0.76, 0.84),
+	 "light": Color(1.0, 0.98, 0.94), "energy": 1.25, "pitch": -46.0, "yaw": -10.0, "sun_sky": Color(1.0, 0.97, 0.9),
+	 "cloud": Color(0.88, 0.90, 0.95), "ambient": Color(0.60, 0.70, 0.90), "ambient_energy": 0.55,
+	 "fog": Color(0.78, 0.86, 0.97), "fog_density": 0.00022, "saturation": 1.1, "night": 0.0},
 ]
 
 var biomes: EndlessBiomes

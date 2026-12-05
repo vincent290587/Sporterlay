@@ -8,9 +8,10 @@ extends RefCounted
 ## Thread-safe after setup(): tiles call weights() and the height/colour functions
 ## from worker threads.
 
-enum { VALLEY, AUTUMN, DUSK, CANYON }
-const COUNT := 4
-const NAMES := ["valley", "autumn", "dusk forest", "canyon"]
+enum { VALLEY, AUTUMN, DUSK, CANYON, WETLAND, ALPINE }
+const COUNT := 6
+const NAMES := ["valley", "autumn", "dusk forest", "canyon", "wetland", "alpine"]
+const WATER_DROP := 1.1         # wetland water, m under the road beside it
 const BLEND := 1200.0
 const REACH := 2.0e6            # segments are laid out this far ahead at setup
 
@@ -77,7 +78,8 @@ func _segment(s: float) -> int:
 
 ## How much of each biome there is at road distance `s` (sums to 1).
 func weights(s: float) -> PackedFloat32Array:
-	var w := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	var w := PackedFloat32Array()
+	w.resize(COUNT)
 	var k := _segment(s)
 	var t := 1.0
 	# blend with the previous segment just after a boundary, the next just before one
@@ -112,6 +114,17 @@ func relief(b: int, x: float, z: float, d: float) -> float:
 		DUSK:
 			return hills.get_noise_2d(x, z) * 30.0 * smoothstep(25.0, 200.0, d) \
 				+ (160.0 + 900.0 * pow(jagged.get_noise_2d(x, z) * 0.5 + 0.5, 1.5)) * smoothstep(400.0, 1400.0, d)
+		WETLAND:
+			# the land drops just under the water beside the causeway, with low
+			# wooded islands, and gentle hills far out
+			var isl := hills.get_noise_2d(x * 1.8 + 300.0, z * 1.8)
+			return -3.4 * smoothstep(7.0, 28.0, d) \
+				+ maxf(isl + 0.05, 0.0) * 10.0 * smoothstep(22.0, 70.0, d) \
+				+ (25.0 + 170.0 * (peaks.get_noise_2d(x, z) * 0.5 + 0.5)) * smoothstep(700.0, 1700.0, d)
+		ALPINE:
+			# meadows by the road, then big jagged peaks close in
+			return hills.get_noise_2d(x, z) * 26.0 * smoothstep(25.0, 200.0, d) \
+				+ (240.0 + 1150.0 * pow(jagged.get_noise_2d(x * 1.2, z * 1.2) * 0.5 + 0.5, 1.3)) * smoothstep(280.0, 1150.0, d)
 		_:
 			var m := mesas.get_noise_2d(x, z) * 0.5 + 0.5
 			var mt := clampf((m - 0.52) / 0.22, 0.0, 1.0) * smoothstep(40.0, 150.0, d)
@@ -142,6 +155,18 @@ func color(b: int, x: float, z: float, h: float, ny: float) -> Color:
 			c = c.lerp(Color(0.26, 0.21, 0.15), smoothstep(0.55, 0.8, t2) * 0.7)
 			c = c.lerp(Color(0.30, 0.29, 0.33), steep)
 			c = c.lerp(Color(0.52, 0.55, 0.64), smoothstep(560.0, 660.0, h + 120.0 * t) * smoothstep(0.45, 0.65, ny))
+		WETLAND:
+			c = Color(0.30, 0.42, 0.18).lerp(Color(0.42, 0.50, 0.22), smoothstep(0.3, 0.72, t))
+			c = c.lerp(Color(0.36, 0.33, 0.20), smoothstep(0.5, 0.8, t2) * 0.6)    # peat
+			c = c.lerp(Color(0.50, 0.52, 0.30), smoothstep(-0.4, -0.7, t2) * 0.5)   # dry sedge
+			c = c.lerp(Color(0.45, 0.44, 0.40), steep)
+		ALPINE:
+			c = Color(0.40, 0.52, 0.22).lerp(Color(0.56, 0.60, 0.28), smoothstep(0.3, 0.75, t))
+			c = c.lerp(Color(0.62, 0.56, 0.40), smoothstep(0.55, 0.85, t2) * 0.5)  # scree
+			c = c.lerp(Color(0.52, 0.52, 0.55), 1.0 - smoothstep(0.55, 0.78, ny))
+			# snow: everywhere high up, in patches lower down, never on cliffs
+			var snow := smoothstep(330.0, 420.0, h + 90.0 * t + 60.0 * t2) + smoothstep(0.55, 0.75, t2) * smoothstep(200.0, 260.0, h)
+			c = c.lerp(Color(0.93, 0.95, 0.99), clampf(snow, 0.0, 1.0) * smoothstep(0.5, 0.68, ny))
 		_:
 			c = Color(0.86, 0.66, 0.45).lerp(Color(0.92, 0.78, 0.58), smoothstep(0.35, 0.8, t))
 			var band := fposmod(h * 0.11 + tint.get_noise_2d(x * 0.5, z * 0.5) * 1.5, 4.0)

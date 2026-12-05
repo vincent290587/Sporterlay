@@ -76,6 +76,38 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 							put.call("spruce%d" % (rng.randi() % 3), pos, yaw, s, s * rng.randf_range(0.95, 1.2), tint)
 					elif rng.randf() < 0.05:
 						_rock(put, rng, pos, rd)
+				EndlessBiomes.WETLAND:
+					var depth: float = float(at.wy) - float(at.h)
+					if depth > 0.1:
+						# in the water: lily pads, reeds in the shallows, a drowned tree
+						if depth < 1.8 and r < 0.4:
+							put.call("lily", Vector3(px, float(at.wy) - 0.02, pz), yaw, rng.randf_range(0.8, 1.6), 1.0, Color.WHITE)
+						elif depth < 0.7 and r < 0.75:
+							put.call("reeds", pos, yaw, rng.randf_range(1.0, 1.8), rng.randf_range(0.8, 1.3), Color(0.52, 0.60, 0.30).darkened(rng.randf() * 0.2))
+						elif r > 0.985:
+							put.call("dead%d" % (rng.randi() % 5), pos - Vector3(0, 0.6, 0), yaw, 0.8, 0.8, Color(0.75, 0.75, 0.72))
+					elif depth > -0.5 and r < 0.6:
+						put.call("reeds", pos, yaw, rng.randf_range(1.0, 1.6), rng.randf_range(0.8, 1.2), Color(0.56, 0.62, 0.32).darkened(rng.randf() * 0.2))
+					elif r < dense * 0.5 + 0.05:
+						var s := rng.randf_range(0.75, 1.3)
+						var pick := rng.randf()
+						if pick < 0.45:
+							put.call("broad%d" % (rng.randi() % 3), pos, yaw, s * 1.15, s * 0.85, tint.darkened(0.08))
+						elif pick < 0.8:
+							put.call("birch%d" % (rng.randi() % 3), pos, yaw, s, s, tint)
+						else:
+							put.call("dead%d" % (rng.randi() % 5), pos, yaw, s * 0.8, s * 0.8, Color(0.75, 0.75, 0.72))
+					elif rng.randf() < 0.08:
+						put.call("bush", pos, yaw, rng.randf_range(0.8, 1.4), rng.randf_range(0.7, 1.1), Color(0.42, 0.52, 0.26).darkened(rng.randf() * 0.2))
+				EndlessBiomes.ALPINE:
+					if r < dense * 0.16 + 0.01:
+						# stunted spruce, thinning out higher up
+						var s := rng.randf_range(0.4, 0.85)
+						put.call("spruce%d" % (rng.randi() % 3), pos, yaw, s, s * rng.randf_range(0.9, 1.2), tint)
+					elif r < 0.2:
+						_rock(put, rng, pos, rd)
+					elif r < 0.24:
+						put.call("bush", pos, yaw, rng.randf_range(0.6, 1.0), rng.randf_range(0.5, 0.8), Color(0.46, 0.54, 0.30).darkened(rng.randf() * 0.2))
 				_:
 					if ny < 0.86:
 						continue
@@ -143,6 +175,29 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 						put.call("fern", pos, yaw, rng.randf_range(0.7, 1.3), rng.randf_range(0.7, 1.3), Color(0.45, 0.5, 0.42).darkened(rng.randf() * 0.3))
 					elif r < 0.6:
 						put.call("grass_mid", pos, yaw, rng.randf_range(0.8, 1.2), rng.randf_range(0.7, 1.0), Color(0.30, 0.38, 0.22).darkened(rng.randf() * 0.2))
+				EndlessBiomes.WETLAND:
+					var depth: float = float(at.wy) - float(at.h)
+					if depth > 0.5:
+						if r < 0.3:
+							put.call("lily", Vector3(px, float(at.wy) - 0.02, pz), yaw, rng.randf_range(0.6, 1.2), 1.0, Color.WHITE)
+					elif depth > -0.4:
+						if r < 0.55:
+							put.call("reeds", pos, yaw, rng.randf_range(0.9, 1.5), rng.randf_range(0.8, 1.3), Color(0.54, 0.62, 0.30).darkened(rng.randf() * 0.2))
+					elif r < 0.5:
+						put.call("grass_tall", pos, yaw, rng.randf_range(0.8, 1.2), rng.randf_range(0.7, 1.1), Color(0.52, 0.62, 0.28).darkened(rng.randf() * 0.2))
+					elif r < 0.85:
+						put.call("grass_mid", pos, yaw, rng.randf_range(0.8, 1.3), rng.randf_range(0.7, 1.1), Color(0.46, 0.58, 0.26).darkened(rng.randf() * 0.2))
+					elif r < 0.9:
+						put.call("flowers_y", pos, yaw, 1.0, rng.randf_range(0.6, 0.9), Color.WHITE)
+				EndlessBiomes.ALPINE:
+					if r < 0.45:
+						put.call("grass_short", pos, yaw, rng.randf_range(0.8, 1.3), rng.randf_range(0.6, 0.9), Color(0.58, 0.66, 0.30).darkened(rng.randf() * 0.2))
+					elif r < 0.65:
+						put.call("grass_mid", pos, yaw, rng.randf_range(0.8, 1.2), rng.randf_range(0.5, 0.8), Color(0.62, 0.66, 0.34).darkened(rng.randf() * 0.2))
+					elif r < 0.8:
+						put.call("flowers_p" if rng.randf() < 0.6 else "flowers_y", pos, yaw, 1.0, rng.randf_range(0.5, 0.8), Color.WHITE)
+					elif r < 0.84:
+						_rock(put, rng, pos, float(at.rd))
 				_:
 					if r < 0.35:
 						put.call("grass_short", pos, yaw, rng.randf_range(0.8, 1.5), rng.randf_range(0.6, 1.2), Color(0.88, 0.75, 0.48).darkened(rng.randf() * 0.2))
@@ -189,4 +244,7 @@ static func _sample(tile: Dictionary, x: float, z: float) -> Dictionary:
 	var h := lerpf(lerpf(hs[k], hs[k + 1], tx), lerpf(hs[k + g], hs[k + g + 1], tx), tz)
 	var nrm := Vector3(hs[k - 1] - hs[k + 1], 2.0 * step, hs[k - g] - hs[k + g]).normalized()
 	var rd: PackedFloat32Array = tile.road_d
-	return {"h": h, "ny": nrm.y, "rd": rd[k], "w": tile.weights[k]}
+	var wy := -1e9
+	if tile.has("water_y"):
+		wy = (tile.water_y as PackedFloat32Array)[k]
+	return {"h": h, "ny": nrm.y, "rd": rd[k], "w": tile.weights[k], "wy": wy}

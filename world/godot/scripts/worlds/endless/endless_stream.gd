@@ -24,6 +24,7 @@ var landmarks: EndlessLandmarks
 var rider: Rider
 var ground_mat: Material
 var road_mat: Material
+var water_mat: Material
 var _inbox := Inbox.new()
 var _tasks := {}                # key -> task id
 var _tiles := {}                # key -> Node3D
@@ -40,6 +41,11 @@ func _ready() -> void:
 	ground.shader = load("res://shaders/canyon_ground.gdshader")   # canyon detail by vertex alpha
 	ground_mat = ground
 	road_mat = toon
+	var water := ShaderMaterial.new()
+	water.shader = load("res://shaders/water.gdshader")
+	water.set_shader_parameter("shallow", Color(0.34, 0.42, 0.26))   # tea-green wetland water
+	water.set_shader_parameter("deep", Color(0.10, 0.20, 0.18))
+	water_mat = water
 
 
 static func _key(k: Vector2i, far: bool) -> Vector3i:
@@ -180,6 +186,12 @@ func _collect(limit: int) -> void:
 		mi.material_override = ground_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if key.z == 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		node.add_child(mi)
+		if r.has("water"):
+			var wi := MeshInstance3D.new()
+			wi.mesh = r["water"]
+			wi.material_override = water_mat
+			wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(wi)
 		add_child(node)
 		if r.has("props"):
 			var props: Dictionary = r["props"]

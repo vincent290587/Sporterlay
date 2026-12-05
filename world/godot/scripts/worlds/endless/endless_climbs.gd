@@ -23,35 +23,64 @@ var hill_heights := PackedFloat32Array()
 var hill_downs := PackedFloat32Array()
 
 
-func setup(seed: int) -> void:
+## The wetland stays flat (its water follows the road): cols and hills keep out of it.
+var biomes: EndlessBiomes
+
+
+func setup(seed: int, p_biomes: EndlessBiomes) -> void:
+	biomes = p_biomes
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed + 55
 	var s := FIRST + rng.randf_range(0.0, 3000.0)
+	var prev_end := 1000.0   # where the last col ended: hills fill the gap from there
 	while s < REACH:
 		var up := rng.randf_range(3000.0, 7000.0)
 		var grade := rng.randf_range(0.04, 0.058)   # average: the eased profile's steepest is ~1.57 x
 		var h := clampf(up * grade, 150.0, 450.0)
 		var down := up * rng.randf_range(0.8, 1.3)
+		var wet := _wet_end(s, s + up + SUMMIT + down)
+		if wet > 0.0:
+			s = wet + rng.randf_range(1000.0, 3000.0)
+			continue
+		_hills(rng, prev_end, s)
 		starts.append(s)
 		ups.append(up)
 		heights.append(h)
 		downs.append(down)
-		var end := s + up + SUMMIT + down
-		var next := end + rng.randf_range(4000.0, 10000.0)
-		# short hills in the gap, clear of both cols
-		var t := end + rng.randf_range(600.0, 2000.0)
-		while true:
-			var hu := rng.randf_range(500.0, 1600.0)
-			var hh := clampf(hu * rng.randf_range(0.03, 0.055), 20.0, 90.0)
-			var hd := hu * rng.randf_range(0.7, 1.4)
-			if t + hu + HILL_TOP + hd > next - 1200.0:
-				break
-			hill_starts.append(t)
-			hill_ups.append(hu)
-			hill_heights.append(hh)
-			hill_downs.append(hd)
-			t += hu + HILL_TOP + hd + rng.randf_range(600.0, 2800.0)
-		s = next
+		prev_end = s + up + SUMMIT + down
+		s = prev_end + rng.randf_range(4000.0, 10000.0)
+
+
+## Short hills between a col's end `a` and the next col's start `b`, clear of both
+## and of the wetland.
+func _hills(rng: RandomNumberGenerator, a: float, b: float) -> void:
+	var t := a + rng.randf_range(600.0, 2000.0)
+	while true:
+		var hu := rng.randf_range(500.0, 1600.0)
+		var hh := clampf(hu * rng.randf_range(0.03, 0.055), 20.0, 90.0)
+		var hd := hu * rng.randf_range(0.7, 1.4)
+		if t + hu + HILL_TOP + hd > b - 1200.0:
+			return
+		var wet := _wet_end(t, t + hu + HILL_TOP + hd)
+		if wet > 0.0:
+			t = wet + rng.randf_range(300.0, 1500.0)
+			continue
+		hill_starts.append(t)
+		hill_ups.append(hu)
+		hill_heights.append(hh)
+		hill_downs.append(hd)
+		t += hu + HILL_TOP + hd + rng.randf_range(600.0, 2800.0)
+
+
+## Where the wetland that [a, b] (with a margin) runs into ends, or -1 if it doesn't.
+func _wet_end(a: float, b: float) -> float:
+	var margin := EndlessBiomes.BLEND
+	var k := biomes._segment(a - margin)
+	while k < biomes.starts.size() and biomes.starts[k] < b + margin:
+		if biomes.kinds[k] == EndlessBiomes.WETLAND:
+			return biomes.starts[k + 1] if k + 1 < biomes.starts.size() else 1e12
+		k += 1
+	return -1.0
 
 
 func _index(s: float) -> int:
@@ -100,7 +129,8 @@ func height_at(s: float) -> float:
 
 ## 1 on a col or a hill (from a little before its foot to a little after its end), 0
 ## away from them: the land's own bumps are flattened under it so the profile is
-## clean, and villages and lakes keep off it.
+## clean, and villages and lakes keep off it. The wetland counts as one too: its
+## land is as flat as a col's.
 func on_climb(s: float) -> float:
 	var out := 0.0
 	var i := _index(s + 400.0)
@@ -113,7 +143,7 @@ func on_climb(s: float) -> float:
 		var a := hill_starts[j]
 		var e := a + hill_ups[j] + HILL_TOP + hill_downs[j]
 		out = maxf(out, smoothstep(a - 150.0, a, s) * (1.0 - smoothstep(e, e + 150.0, s)))
-	return out
+	return maxf(out, biomes.weights(s)[EndlessBiomes.WETLAND])
 
 
 ## The summit (road distance of its middle) and height of each climb starting

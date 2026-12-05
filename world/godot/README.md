@@ -138,7 +138,11 @@ around the rider is generated as they ride and dropped behind them. The same
   the valley below); the land's own bumps are flattened on a col so the grade is
   clean.
 - **`EndlessBiomes`**: the road in 6-10 km stretches (seeded order, starting in the
-  valley), blended over 1.2 km: relief and ground colours per biome. Tiles blend
+  valley), blended over 1.2 km: relief and ground colours per biome. Six biomes:
+  valley, autumn, dusk forest, canyon, wetland (a causeway through still water with
+  lily pads, reeds, wooded islands and drowned trees; the water is a sheet 1.1 m under
+  the road beside it, built per tile, and cols and hills keep out so it stays flat)
+  and alpine (meadows and stunted spruce under jagged grey peaks with snow). Tiles blend
   them per vertex by the road distance of the nearest road point.
 - **`EndlessLand`**: thread-safe height and colour; `build_tile()` runs on
   WorkerThreadPool. Landmark `pads` raise a crag or level ground.
@@ -154,7 +158,7 @@ around the rider is generated as they ride and dropped behind them. The same
   cols: a village the road runs through, built from the village kit (valley); a lake
   with a jetty, a boathouse and a moored raft (autumn); Transylvania's castle on a
   crag in a clearing (dusk forest); the natural arch and a ruined desert fort from the
-  Raft pack (canyon). A cairn with a banner on every col's summit. Pack models are
+  Raft pack (canyon). None yet in the wetland and alpine. A cairn with a banner on every col's summit. Pack models are
   loaded at world start, so building a landmark never stalls a frame.
 
 Sports PC, riding at ~50 km/h: valley 240 fps, dusk forest 171 fps, worst frame

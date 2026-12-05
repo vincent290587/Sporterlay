@@ -39,7 +39,7 @@ func setup(p_seed: int) -> void:
 	detail.frequency = 0.02
 	detail.fractal_octaves = 2
 	biomes.setup(seed)
-	climbs.setup(seed)
+	climbs.setup(seed, biomes)
 
 
 func base_height(x: float, z: float) -> float:
@@ -191,4 +191,86 @@ func build_tile(key: Vector2i, far: bool, road: Array) -> Dictionary:
 			var k := j * n + i
 			b.tri(k, k + 1, k + n)
 			b.tri(k + 1, k + n + 1, k + n)
-	return {"key": key, "far": far, "mesh": b.commit(), "heights": heights, "dist": dist, "road_d": dist, "weights": wts, "g": g, "step": step, "origin": Vector2(x0, z0)}
+	var out := {"key": key, "far": far, "mesh": b.commit(), "heights": heights, "dist": dist, "road_d": dist, "weights": wts, "g": g, "step": step, "origin": Vector2(x0, z0)}
+	_water(out, rp, rs, rss, rd, csd, cn, cs)
+	return out
+
+
+## The wetland's water: a sheet WATER_DROP m under the road beside it (so it follows
+## the road's gentle rise and fall), over the cells where the wetland is and the
+## ground dips under it. Adds "water" (a mesh) and "water_y" (per vertex) to `tile`.
+func _water(tile: Dictionary, rp: PackedVector3Array, rs: PackedFloat32Array, rss: PackedFloat32Array,
+		rd: PackedFloat32Array, csd: PackedFloat32Array, cn: int, cs: float) -> void:
+	var g: int = tile.g
+	var wts: Array = tile.weights
+	var any := false
+	for k in range(0, g * g, 7):
+		if (wts[k] as PackedFloat32Array)[EndlessBiomes.WETLAND] > 0.0:
+			any = true
+			break
+	if not any or rp.is_empty():
+		return
+	var step: float = tile.step
+	var o: Vector2 = tile.origin
+	var heights: PackedFloat32Array = tile.heights
+	var wy := PackedFloat32Array()
+	wy.resize(g * g)
+	for j in g:
+		for i in g:
+			var k := j * g + i
+			var sn := rss[k]
+			if rd[k] >= FINE:
+				var fx := clampf(float(i - 1) * step / cs + 1.0, 0.0, cn - 1.001)
+				var fz := clampf(float(j - 1) * step / cs + 1.0, 0.0, cn - 1.001)
+				var ii := int(fx)
+				var jj := int(fz)
+				sn = lerpf(lerpf(csd[jj * cn + ii], csd[jj * cn + ii + 1], fx - ii), lerpf(csd[(jj + 1) * cn + ii], csd[(jj + 1) * cn + ii + 1], fx - ii), fz - jj)
+			wy[k] = _road_y(rp, rs, sn) - EndlessBiomes.WATER_DROP
+	tile["water_y"] = wy
+	# coarser than the ground: every other vertex on near tiles
+	var e := 1 if tile.far else 2
+	var b := MeshBuilder.new()
+	var idx := {}
+	var j0 := 1
+	while j0 < g - 1 - e:
+		var i0 := 1
+		while i0 < g - 1 - e:
+			var ks := [j0 * g + i0, j0 * g + i0 + e, (j0 + e) * g + i0 + e, (j0 + e) * g + i0]
+			var wet := false
+			var under := false
+			for k: int in ks:
+				if (wts[k] as PackedFloat32Array)[EndlessBiomes.WETLAND] > 0.02:
+					wet = true
+				if heights[k] < wy[k]:
+					under = true
+			if wet and under:
+				var vi := []
+				for k: int in ks:
+					if not idx.has(k):
+						var x := o.x + (k % g - 1) * step
+						var z := o.y + (k / g - 1) * step
+						idx[k] = b.add(Vector3(x, wy[k], z), Vector3.UP, Color.WHITE)
+					vi.append(idx[k])
+				b.tri(vi[0], vi[1], vi[2])
+				b.tri(vi[0], vi[2], vi[3])
+			i0 += e
+		j0 += e
+	if not idx.is_empty():
+		tile["water"] = b.commit()
+
+
+## The road's height at road distance `s`, from the (sorted) points a tile was given.
+static func _road_y(rp: PackedVector3Array, rs: PackedFloat32Array, s: float) -> float:
+	var lo := 0
+	var hi := rs.size() - 1
+	if s <= rs[0]:
+		return rp[0].y
+	if s >= rs[hi]:
+		return rp[hi].y
+	while hi - lo > 1:
+		var mid := (lo + hi) / 2
+		if rs[mid] <= s:
+			lo = mid
+		else:
+			hi = mid
+	return lerpf(rp[lo].y, rp[hi].y, clampf((s - rs[lo]) / maxf(rs[hi] - rs[lo], 0.01), 0.0, 1.0))
