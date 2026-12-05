@@ -25,8 +25,8 @@ func setup(seed: int) -> void:
 	rock.shader = load("res://shaders/canyon_ground.gdshader")
 	var grass := ShaderMaterial.new()
 	grass.shader = load("res://shaders/grass.gdshader")
-	Lod.add_param("grass", grass, "fade_start", 120.0)
-	Lod.add_param("grass", grass, "fade_end", 170.0)
+	Lod.add_param("grass", grass, "fade_start", 150.0)
+	Lod.add_param("grass", grass, "fade_end", 200.0)
 	var blob: ShaderMaterial = TreeGen.materials(3)[0]
 	var mk := MegaKit.available()
 	VillageKit.preload_all()   # the landmarks' modules, so building one never stalls
@@ -104,11 +104,16 @@ func setup(seed: int) -> void:
 	kinds["lily"] = {"mesh": lily_pads(_rng), "mat": toon, "far": 200.0, "shadows": false, "lod": "ferns"}
 
 	# grass: the valley's four types, flowers, all tinted per instance
-	kinds["grass_short"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_SHORT), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
-	kinds["grass_mid"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_AVERAGE), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
-	kinds["grass_tall"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_TALL), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
-	kinds["flowers_y"] = {"mesh": Meshes.flowers(_rng, Color(1.0, 0.82, 0.18)), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
-	kinds["flowers_p"] = {"mesh": Meshes.flowers(_rng, Color(0.62, 0.40, 0.85)), "mat": grass, "far": 170.0, "shadows": false, "lod": "grass"}
+	# far clumps: the tall grass drawn 3x, faded in its own copy of the material
+	var far_grass: ShaderMaterial = grass.duplicate()
+	Lod.add_param("grass", far_grass, "fade_start", 360.0)
+	Lod.add_param("grass", far_grass, "fade_end", 430.0)
+	kinds["grass_far"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_TALL), "mat": far_grass, "far": 450.0, "shadows": false, "lod": "grass"}
+	kinds["grass_short"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_SHORT), "mat": grass, "far": 210.0, "shadows": false, "lod": "grass"}
+	kinds["grass_mid"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_AVERAGE), "mat": grass, "far": 210.0, "shadows": false, "lod": "grass"}
+	kinds["grass_tall"] = {"mesh": Meshes.grass(_rng, Meshes.GRASS_TALL), "mat": grass, "far": 210.0, "shadows": false, "lod": "grass"}
+	kinds["flowers_y"] = {"mesh": Meshes.flowers(_rng, Color(1.0, 0.82, 0.18)), "mat": grass, "far": 210.0, "shadows": false, "lod": "grass"}
+	kinds["flowers_p"] = {"mesh": Meshes.flowers(_rng, Color(0.62, 0.40, 0.85)), "mat": grass, "far": 210.0, "shadows": false, "lod": "grass"}
 
 
 ## A few lily pads round one spot, flat on the water (one or two in flower).
@@ -156,4 +161,10 @@ func build_one(parent: Node3D, name: String, inst: Instancer) -> void:
 				tiers.append(t2)
 			inst.build_tiers(parent, tiers, "trees")
 		else:
-			inst.build(parent, k.mesh, k.mat, k.far, k.shadows, 0.0, k.lod, 0.0, EndlessLand.TILE)
+			# grass in 128 m chunks with their range widened by the half-diagonal: a whole
+			# tile's chunk was culled by its centre's distance, taking the grass right
+			# beside the road with it (the grass shader fades each blade anyway)
+			if k.lod == "grass":
+				inst.build(parent, k.mesh, k.mat, k.far, k.shadows, 0.0, k.lod, 91.0, 128.0)
+			else:
+				inst.build(parent, k.mesh, k.mat, k.far, k.shadows, 0.0, k.lod, 0.0, EndlessLand.TILE)

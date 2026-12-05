@@ -6,6 +6,13 @@ extends RefCounted
 ## Instancer per kind (see EndlessKit).
 
 const CELL := 7.0
+const GRASS_PER_SAMPLE := 450     # clumps tried per 4 m of road (was 30: far too thin)
+const GRASS_REACH := 150.0
+const FAR_GRASS_PER_SAMPLE := 70  # big far clumps from GRASS_REACH out to here
+const FAR_GRASS_REACH := 420.0
+## The far clumps' tint per biome (EndlessBiomes order; canyon has none).
+const GRASS_TINT := [Color(0.55, 0.72, 0.30), Color(0.80, 0.64, 0.33), Color(0.28, 0.36, 0.20),
+	Color(0.88, 0.75, 0.48), Color(0.48, 0.60, 0.27), Color(0.58, 0.66, 0.30)]
 
 
 static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int) -> Dictionary:
@@ -132,18 +139,56 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 						_rock(put, rng, pos, rd)
 		x += CELL
 
-	# grass and flowers by the road, thinning out to ~120 m; ferns in the dusk forest
+	# grass and flowers by the road, thinning out to GRASS_REACH (a carpet near the
+	# road, as dense as the giant world's); ferns in the dusk forest
 	var rp: PackedVector3Array = road[0]
+	var patches := FastNoiseLite.new()
+	patches.seed = seed + 901
+	patches.frequency = 0.03
+	patches.fractal_octaves = 2
 	for q in range(0, rp.size(), 2):
 		var p := rp[q]
-		if p.x < o.x - 10.0 or p.z < o.y - 10.0 or p.x > o.x + EndlessLand.TILE + 10.0 or p.z > o.y + EndlessLand.TILE + 10.0:
+		if p.x < o.x - FAR_GRASS_REACH or p.z < o.y - FAR_GRASS_REACH or p.x > o.x + EndlessLand.TILE + FAR_GRASS_REACH or p.z > o.y + EndlessLand.TILE + FAR_GRASS_REACH:
 			continue
-		for _k in 30:
+		# beyond the carpet: fewer, bigger clumps, so the land further out isn't bare
+		for _k in FAR_GRASS_PER_SAMPLE:
 			var a := rng.randf() * TAU
-			var u := rng.randf()
-			var dist := Route.HALF_WIDTH + 0.6 + u * u * 120.0
+			var dist := rng.randf_range(GRASS_REACH - 30.0, FAR_GRASS_REACH)
 			var px := p.x + cos(a) * dist
 			var pz := p.z + sin(a) * dist
+			if px < o.x or pz < o.y or px >= o.x + EndlessLand.TILE or pz >= o.y + EndlessLand.TILE:
+				continue
+			var at := _sample(tile, px, pz)
+			if at.is_empty() or float(at.ny) < 0.82 or float(at.wy) > float(at.h) - 0.2 or float(at.rd) < GRASS_REACH - 60.0:
+				continue   # (the road may wind back near this point further along)
+			var b := _pick(rng, at.w)
+			if b == EndlessBiomes.CANYON or (b == EndlessBiomes.DUSK and rng.randf() < 0.5):
+				continue
+			var tall := smoothstep(-0.3, 0.4, patches.get_noise_2d(px, pz))
+			put.call("grass_far", Vector3(px, float(at.h) - 0.1, pz), rng.randf() * TAU, rng.randf_range(2.6, 3.4),
+				lerpf(0.6, 1.2, tall) * rng.randf_range(0.85, 1.1), (GRASS_TINT[b] as Color).darkened(rng.randf() * 0.15))
+		if p.x < o.x - GRASS_REACH or p.z < o.y - GRASS_REACH or p.x > o.x + EndlessLand.TILE + GRASS_REACH or p.z > o.y + EndlessLand.TILE + GRASS_REACH:
+			continue
+		# across the road from this point (a random direction would also land on the
+		# road itself, along it)
+		# (the tile's road points can have gaps where the road leaves and comes back)
+		var rs: PackedFloat32Array = road[1]
+		var tg := Vector2.ZERO
+		if q + 1 < rp.size() and rs[q + 1] - rs[q] < 3.0:
+			tg = Vector2(rp[q + 1].x - p.x, rp[q + 1].z - p.z).normalized()
+		elif q > 0 and rs[q] - rs[q - 1] < 3.0:
+			tg = Vector2(p.x - rp[q - 1].x, p.z - rp[q - 1].z).normalized()
+		else:
+			continue
+		var rt := Vector2(-tg.y, tg.x)
+		for _k in GRASS_PER_SAMPLE:
+			var u := rng.randf()
+			var dist := (Route.HALF_WIDTH + 0.6 + u * u * GRASS_REACH) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var along := rng.randf_range(-2.0, 2.0)
+			var px := p.x + rt.x * dist + tg.x * along
+			var pz := p.z + rt.y * dist + tg.y * along
+			if absf(dist) < 12.0 and _near_road(rp, q, px, pz, Route.HALF_WIDTH + 0.5):
+				continue   # on a bend: it would fall on the road further along
 			if px < o.x or pz < o.y or px >= o.x + EndlessLand.TILE or pz >= o.y + EndlessLand.TILE:
 				continue
 			var at := _sample(tile, px, pz)
@@ -159,10 +204,11 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 			var r := rng.randf()
 			match b:
 				EndlessBiomes.VALLEY:
-					if r < 0.5:
-						put.call("grass_short", pos, yaw, rng.randf_range(0.8, 1.3), rng.randf_range(0.7, 1.1), Color(0.62, 0.78, 0.36).darkened(rng.randf() * 0.2))
+					var tall := smoothstep(-0.3, 0.4, patches.get_noise_2d(px, pz))
+					if r < 0.35:
+						put.call("grass_short", pos, yaw, rng.randf_range(1.0, 1.6), rng.randf_range(0.7, 1.1), Color(0.62, 0.78, 0.36).darkened(rng.randf() * 0.2))
 					elif r < 0.85:
-						put.call("grass_mid", pos, yaw, rng.randf_range(0.8, 1.3), rng.randf_range(0.7, 1.1), Color(0.55, 0.72, 0.30).darkened(rng.randf() * 0.2))
+						put.call("grass_mid", pos, yaw, rng.randf_range(1.0, 1.6), lerpf(0.7, 1.3, tall) * rng.randf_range(0.85, 1.1), Color(0.55, 0.72, 0.30).darkened(rng.randf() * 0.2))
 					elif r < 0.93:
 						put.call("grass_tall", pos, yaw, rng.randf_range(0.8, 1.2), rng.randf_range(0.7, 1.0), Color(0.62, 0.74, 0.34))
 					else:
@@ -203,6 +249,8 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 					elif r < 0.84:
 						_rock(put, rng, pos, float(at.rd))
 				_:
+					if rng.randf() < 0.65:
+						continue   # the desert stays sparse
 					if r < 0.35:
 						put.call("grass_short", pos, yaw, rng.randf_range(0.8, 1.5), rng.randf_range(0.6, 1.2), Color(0.88, 0.75, 0.48).darkened(rng.randf() * 0.2))
 					elif r < 0.55:
@@ -218,6 +266,16 @@ static func _rock(put: Callable, rng: RandomNumberGenerator, pos: Vector3, rd: f
 	if rd < Route.HALF_WIDTH + 1.0 + s * 1.4:
 		return
 	put.call("rock%d" % (rng.randi() % 3), pos - Vector3(0, s * 0.15, 0), rng.randf() * TAU, s, s * rng.randf_range(0.6, 1.0), Color(1, 1, 1).darkened(rng.randf() * 0.2))
+
+
+## Whether (x, z) is within `d` of the road points a few either side of `q`.
+static func _near_road(rp: PackedVector3Array, q: int, x: float, z: float, d: float) -> bool:
+	for j in range(maxi(q - 6, 0), mini(q + 7, rp.size())):
+		var dx := rp[j].x - x
+		var dz := rp[j].z - z
+		if dx * dx + dz * dz < d * d:
+			return true
+	return false
 
 
 ## Picks a biome by the weights.

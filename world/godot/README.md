@@ -151,7 +151,11 @@ around the rider is generated as they ride and dropped behind them. The same
   kinds per frame; unloaded nodes are freed and `Lod.forget()`-ed.
 - **`EndlessScatter`** + **`EndlessKit`**: props worked out on the tile's thread
   (each spot picks a biome by its weights, then that biome's rules), drawn with
-  models made once from all our worlds.
+  models made once from all our worlds. Grass: a carpet of ~450 clumps per 4 m of road
+  out to 150 m (placed across the road from each road point, never along it), and
+  bigger far clumps out to 420 m; grass is drawn in 128 m chunks with ranges widened
+  by the half-diagonal (whole-tile chunks were culled by their centre's distance,
+  taking the grass beside the road with them).
 - **`EndlessSky`** + `journey_sky.gdshader`: sky, sun or moon, ambient and fog
   blended every frame from the biomes' looks (day sky and dusk sky in one shader).
 - **Time of day** (`EndlessSky`): the sun climbs from early morning to noon and sinks
