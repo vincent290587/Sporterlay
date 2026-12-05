@@ -35,7 +35,12 @@ const LOOKS := [
 ]
 
 var biomes: EndlessBiomes
+var weather: EndlessWeather
 var rider: Rider
+var rain := GPUParticles3D.new()
+var snow := GPUParticles3D.new()
+var _wind := Vector2.ZERO
+var _rain_mat: StandardMaterial3D
 var env := Environment.new()
 var sun := DirectionalLight3D.new()
 var sky_mat := ShaderMaterial.new()
@@ -66,12 +71,77 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = 350.0
 	sun.shadow_blur = 1.5
 	add_child(sun)
+	_make_precipitation()
 	update(0.0)
 
 
-func _process(_delta: float) -> void:
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("cloud_shadow", 0.0)
+
+
+## Rain streaks and snowflakes in a box round the camera, moved with it every frame
+## (world-space particles, so they don't slide sideways when the rider turns).
+func _make_precipitation() -> void:
+	for p: GPUParticles3D in [rain, snow]:
+		var is_rain := p == rain
+		var pm := ParticleProcessMaterial.new()
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		pm.emission_box_extents = Vector3(28.0, 1.0, 28.0) if is_rain else Vector3(22.0, 8.0, 22.0)
+		pm.direction = Vector3(0.12, -1.0, 0.05)
+		pm.spread = 3.0 if is_rain else 25.0
+		pm.initial_velocity_min = 13.0 if is_rain else 1.0
+		pm.initial_velocity_max = 16.0 if is_rain else 2.0
+		pm.gravity = Vector3.ZERO if is_rain else Vector3(0.15, -0.4, 0.0)
+		if not is_rain:
+			pm.turbulence_enabled = true
+			pm.turbulence_noise_strength = 0.6
+			pm.turbulence_noise_scale = 6.0
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.82, 0.86, 0.92, 0.2) if is_rain else Color(1.0, 1.0, 1.0, 0.9)
+		if is_rain:
+			_rain_mat = mat
+		else:
+			# a soft round flake
+			var g := Gradient.new()
+			g.set_color(0, Color(1, 1, 1, 1))
+			g.set_color(1, Color(1, 1, 1, 0))
+			var tex := GradientTexture2D.new()
+			tex.gradient = g
+			tex.fill = GradientTexture2D.FILL_RADIAL
+			tex.fill_from = Vector2(0.5, 0.5)
+			tex.fill_to = Vector2(0.5, 0.0)
+			tex.width = 32
+			tex.height = 32
+			mat.albedo_texture = tex
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y if is_rain else BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.disable_receive_shadows = true
+		var q := QuadMesh.new()
+		q.size = Vector2(0.018, 0.7) if is_rain else Vector2(0.11, 0.11)
+		q.material = mat
+		p.process_material = pm
+		p.draw_pass_1 = q
+		p.amount = 5000 if is_rain else 7000
+		p.lifetime = 1.6 if is_rain else 9.0
+		p.preprocess = p.lifetime
+		p.local_coords = false
+		p.visibility_aabb = AABB(Vector3(-40, -40, -40), Vector3(80, 80, 80))
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.emitting = false
+		add_child(p)
+
+
+func _process(delta: float) -> void:
+	_wind += Vector2(0.006, 0.0025) * delta   # cloud shadows drift ~20 m/s
+	RenderingServer.global_shader_parameter_set("cloud_wind", _wind)
 	if rider != null:
 		update(rider.distance)
+		var cam := get_viewport().get_camera_3d()
+		if cam != null:
+			var at := cam.global_position
+			rain.global_position = at + Vector3(-2.0, 16.0, -1.0)
+			snow.global_position = at + Vector3(-2.0, 6.0, 0.0) + cam.global_basis.z * -8.0
 
 
 func _dir(pitch: float, yaw: float) -> Vector3:
@@ -109,3 +179,36 @@ func update(s: float) -> void:
 	env.fog_density = v.fog_density
 	env.adjustment_saturation = v.saturation
 	env.glow_intensity = lerpf(0.4, 0.8, v.night)
+	_apply_weather(s, v)
+
+
+## Puts the weather over the biome's look `v`: a grey sky and flat light when it's
+## overcast, thicker and greyer fog, rain or snow, low mist and cloud shadows.
+func _apply_weather(s: float, v: Dictionary) -> void:
+	if weather == null:
+		return
+	var w := weather.state(s)
+	var oc: float = w.overcast
+	var night: float = v.night
+	sky_mat.set_shader_parameter("overcast", oc)
+	var grey: Color = v.fog
+	var lum := grey.get_luminance()
+	grey = grey.lerp(Color(lum, lum * 1.02, lum * 1.06), 0.7)
+	grey = grey.lerp(Color(0.66, 0.70, 0.76), 0.6 * (1.0 - night))
+	sky_mat.set_shader_parameter("overcast_color", grey)
+	sun.light_energy = float(v.energy) * (1.0 - 0.6 * oc)
+	sun.shadow_opacity = 1.0 - 0.7 * oc
+	env.ambient_light_energy = float(v.ambient_energy) * (1.0 + 0.35 * oc)
+	env.fog_light_color = (v.fog as Color).lerp(grey, oc)   # the far land melts into the grey sky
+	env.fog_density = float(v.fog_density) * (1.0 + 1.2 * oc + 2.5 * float(w.rain) + 4.0 * float(w.snow) + 1.5 * float(w.mist))
+	env.adjustment_saturation = float(v.saturation) * (1.0 - 0.22 * oc)
+	# low mist: height fog thick in the hollows, thinning just over the rider's head
+	var mist: float = w.mist
+	env.fog_height = (rider.global_position.y if rider != null else 0.0) - 1.0
+	env.fog_height_density = 0.08 * mist
+	RenderingServer.global_shader_parameter_set("cloud_shadow", float(w.shadows) * (1.0 - night))
+	rain.emitting = w.rain > 0.02
+	rain.amount_ratio = clampf(float(w.rain), 0.0, 1.0)
+	_rain_mat.albedo_color = Color(0.82, 0.86, 0.92, 0.2).lerp(Color(0.5, 0.52, 0.6, 0.12), night)
+	snow.emitting = w.snow > 0.02
+	snow.amount_ratio = clampf(float(w.snow), 0.0, 1.0)

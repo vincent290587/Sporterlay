@@ -1,6 +1,10 @@
 // Shared toon lighting: the sun gives a soft-edged lit band (cut by shadows), a narrow
 // brighter band facing it, and a thin rim. Ambient light fills the shadow side.
 // Point lights (torches) light softly, in a few broad bands of their falloff.
+// Drifting cloud shadows dim the sun where `cloud_shadow` (a global, 0 = none) is set.
+
+global uniform float cloud_shadow;
+global uniform vec2 cloud_wind;
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -28,6 +32,13 @@ void light() {
 		DIFFUSE_LIGHT += LIGHT_COLOR / PI * smoothstep(-0.15, 0.35, ndl) * banded;
 	} else {
 		float lit = smoothstep(0.0, 0.08, ndl) * smoothstep(0.3, 0.7, ATTENUATION);
+		if (cloud_shadow > 0.001) {
+			// light() has no VERTEX: the point back from the fragment's depth
+			vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
+			vec2 q = (INV_VIEW_MATRIX * vec4(vp.xyz / vp.w, 1.0)).xz * 0.006 + cloud_wind;
+			float n = vnoise(q) * 0.65 + vnoise(q * 2.3 + vec2(5.1, 1.7)) * 0.35;
+			lit *= 1.0 - cloud_shadow * smoothstep(0.46, 0.62, n);
+		}
 		float high = smoothstep(0.55, 0.63, ndl) * lit;
 		float rim = smoothstep(0.66, 0.76, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
 		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (lit * 0.85 + high * 0.15 + rim * 0.2);

@@ -154,6 +154,14 @@ around the rider is generated as they ride and dropped behind them. The same
   models made once from all our worlds.
 - **`EndlessSky`** + `journey_sky.gdshader`: sky, sun or moon, ambient and fog
   blended every frame from the biomes' looks (day sky and dusk sky in one shader).
+- **`EndlessWeather`**: stretches of 3-7 km, each fair, cloudy, drizzle, mist or
+  (alpine) snow, picked by biome and blended over 600 m. `EndlessSky` lays it over the
+  biome's look: an overcast sky (`overcast` in `journey_sky.gdshader`, which also hides
+  the stars), flatter light and lighter shadows, thicker grey fog, GPU particles round
+  the camera for rain streaks and snowflakes (cheap: ~5-7k quads), low mist as height
+  fog (no FogVolume), and drifting cloud shadows: the `cloud_shadow` / `cloud_wind`
+  shader globals (project settings), read in `toon.gdshaderinc`'s light() from the
+  fragment's depth, so every toon material gets them; 0 (the default) costs nothing.
 - **`EndlessLandmarks`**: every 10-20 km, by biome, kept in their biome and off the
   cols: a village the road runs through, built from the village kit (valley); a lake
   with a jetty, a boathouse and a moored raft (autumn); Transylvania's castle on a

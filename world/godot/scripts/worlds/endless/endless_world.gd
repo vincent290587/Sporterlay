@@ -27,6 +27,13 @@ func build(parent: Node3D, seed: int) -> void:
 	print("  cols at: ", ", ".join(cols))
 	sky.name = "Sky"
 	sky.biomes = land.biomes
+	var weather := EndlessWeather.new()
+	weather.setup(seed, land.biomes)
+	sky.weather = weather
+	var wx := []
+	for k in range(1, 9):
+		wx.append("%s at %.1f km" % [EndlessWeather.NAMES[weather.kinds[k]], weather.starts[k] / 1000.0])
+	print("  weather: fair, then ", ", ".join(wx))
 	parent.add_child(sky)
 	kit.setup(seed)
 	landmarks.name = "Landmarks"
