@@ -42,6 +42,8 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 			if land.pad_inside(px, pz, 90.0):   # a clearing round each landmark, so it's seen
 				continue
 			var b := _pick(rng, at.w)
+			if float(at.wy) - float(at.h) > 0.1:
+				b = EndlessBiomes.WETLAND   # under the wetland's water (where it meets the next biome): water plants
 			var dense := smoothstep(-0.15, 0.35, forest.get_noise_2d(px, pz))
 			var pos := Vector3(px, float(at.h) - 0.1, pz)
 			var yaw := rng.randf() * TAU
@@ -150,6 +152,8 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 			if land.pad_inside(px, pz, 4.0):
 				continue   # no grass through the village houses or in the lake
 			var b := _pick(rng, at.w)
+			if float(at.wy) - float(at.h) > 0.1:
+				b = EndlessBiomes.WETLAND
 			var pos := Vector3(px, float(at.h) - 0.03, pz)
 			var yaw := rng.randf() * TAU
 			var r := rng.randf()

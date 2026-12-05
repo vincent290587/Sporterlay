@@ -7,7 +7,9 @@ extends Node3D
 ## - every 10-20 km, by biome: a village the road runs through (valley), a lake with
 ##   a jetty and a boathouse (autumn), Transylvania's castle on a crag (dusk forest),
 ##   a natural arch and a ruined desert fort (canyon);
-## - on every col's summit: a cairn with a banner.
+## - on every col's summit: a cairn with a banner;
+## - every 1-3 km, a small roadside scene by biome (a farm, a woodcutter's cabin, a
+##   chapel with graves, a trading post, a fishing hut with a jetty, a mountain hut).
 ##
 ## A landmark is planned when the road reaching it is generated (6 km ahead, before
 ## its tiles), which registers its pads with the land (EndlessLand.pads: the ground
@@ -32,6 +34,8 @@ var _index := 0
 var _summit := 0               # next col to plan a summit marker for
 var _col_sign := 0             # next col to plan its signs for
 var _hill_sign := 0            # next hill to plan its sign for
+var _scene_s := 0.0            # where the next roadside scene goes
+var _scene_i := 0
 
 ## Made-up pass names for the signs at the foot of each col.
 const COL_NAMES := ["Col de la Roche Blanche", "Col du Pré Sauvage", "Col des Trois Croix",
@@ -105,6 +109,7 @@ func plan_up_to(s_max: float) -> void:
 		var sr := route.right_at(ss)
 		_plan(ss, "summit", {"at": sp + sr * (Route.HALF_WIDTH + 4.5), "right": sr})
 		_summit = int(c[0]) + 1
+	_plan_scenes(s_max)
 	# signs: a board at the foot of every col (name, length, average grade) and a
 	# post every km up it (km to the summit and the next km's grade); a small board
 	# at the foot of every hill
@@ -134,8 +139,10 @@ func plan_up_to(s_max: float) -> void:
 
 func _plan(s: float, kind: String, data: Dictionary) -> void:
 	planned.append([s, kind, data, null])
-	if kind != "sign":
+	if kind != "sign" and kind != "scene":
 		print("  landmark: %s at %.1f km" % [kind, s / 1000.0])
+	elif kind == "scene" and OS.is_debug_build():
+		print("  scene: %s at %.0f m" % [EndlessBiomes.NAMES[int(data.biome)], s])
 
 
 func _gap(i: int) -> float:
@@ -192,7 +199,125 @@ func _build(s: float, kind: String, data: Dictionary) -> Node3D:
 			_summit_marker(node, data, rng)
 		"sign":
 			_sign(node, data)
+		"scene":
+			_scene(node, data, rng)
 	return node
+
+
+## Small scenes every 1-3 km, kept off the big landmarks and the biome blends.
+func _plan_scenes(s_max: float) -> void:
+	if not VillageKit.available():
+		return
+	if _scene_s == 0.0:
+		_scene_s = 900.0
+	while _scene_s < s_max:
+		var s := _scene_s
+		_scene_i += 1
+		_scene_s += lerpf(1000.0, 3000.0, _rand(_scene_i, 11))
+		var busy := absf(s - _next_s) < 700.0
+		for pl: Array in planned:
+			if pl[1] != "sign" and pl[1] != "scene" and absf(float(pl[0]) - s) < 500.0:
+				busy = true
+		if busy:
+			continue
+		var w := land.biomes.weights(s)
+		var b := land.biomes.kinds[land.biomes._segment(s)]
+		if w[b] < 0.95:
+			continue
+		var side := -1.0 if _rand(_scene_i, 12) < 0.5 else 1.0
+		var p := route.position_at(s)
+		var out := route.right_at(s) * side
+		var off := 30.0 if b == EndlessBiomes.WETLAND else 24.0
+		var c := p + out * off
+		# a level yard at road height (an islet just over the water in the wetland)
+		var y := p.y - (0.5 if b == EndlessBiomes.WETLAND else 0.1)
+		land.add_pad(Vector2(c.x, c.z), 8.0, y, 10.0, 6.0)
+		_plan(s, "scene", {"biome": b, "centre": Vector3(c.x, y, c.z), "out": out, "road": p})
+
+
+## One roadside scene: buildings and props from the village and props kits, laid out
+## in a frame whose -z faces the road.
+func _scene(node: Node3D, data: Dictionary, rng: RandomNumberGenerator) -> void:
+	var kit := VillageKit.new()
+	kit.rng.seed = rng.randi()
+	var out: Vector3 = data.out
+	var c: Vector3 = data.centre
+	var road: Vector3 = data.road
+	var x := Vector3.UP.cross(out).normalized()
+	var f := Transform3D(Basis(x, Vector3.UP, out), c)
+	var yaw := _yaw_of(-out)
+	var at := func(lx: float, lz: float) -> Vector3:
+		return f * Vector3(lx, 0.0, lz)
+	match int(data.biome):
+		EndlessBiomes.VALLEY:
+			# a farm: house, a fence along the road, a wagon and crates of produce
+			kit.house(f, 6, 8, 1 + int(rng.randf() < 0.4), "Plaster")
+			kit.fence(at.call(-9.0, -9.5), x, 9, func(_px: float, _pz: float) -> float: return c.y)
+			kit.prop("village/Prop_Wagon", at.call(6.5, -3.0), yaw + 0.5)
+			kit.prop("props/FarmCrate_Apple", at.call(-4.5, -6.0), yaw)
+			kit.prop("props/FarmCrate_Carrot", at.call(-3.3, -6.2), yaw + 0.2)
+			kit.prop("props/Barrel_Apples", at.call(-5.6, -5.4), 0.0)
+		EndlessBiomes.AUTUMN:
+			# a woodcutter's cabin with a workbench and a stack of crates
+			kit.house(f, 4, 6, 1, "UnevenBrick")
+			kit.prop("props/Workbench", at.call(4.0, -2.0), yaw)
+			for k in 3:
+				kit.prop("props/Crate_Wooden", at.call(-4.0 + k * 0.05, -1.5) + Vector3.UP * (k * 0.8), rng.randf() * 0.4)
+			kit.prop("props/Barrel_Apples", at.call(3.0, -4.2), 0.0)
+			kit.prop("props/Bench", at.call(0.0, -5.0), yaw)
+		EndlessBiomes.DUSK:
+			# a chapel with torches at its door and a few graves
+			kit.house(f, 4, 6, 1, "UnevenBrick")
+			kit.prop("props/Torch_Metal", at.call(-1.6, -3.6), yaw)
+			kit.prop("props/Torch_Metal", at.call(1.6, -3.6), yaw)
+			var grave := ShaderMaterial.new()
+			grave.shader = load("res://shaders/toon_vcol.gdshader")
+			for k in 6:
+				var g := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.55, rng.randf_range(0.7, 1.0), 0.14)
+				g.mesh = bm
+				g.material_override = grave
+				var gx := (k % 3) * 1.8 + 3.8
+				var gz := (k / 3) * 2.2 - 2.0
+				g.transform = Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.15, 0.15)).rotated(x, rng.randf_range(-0.1, 0.1)), at.call(gx, gz) + Vector3.UP * 0.3)
+				node.add_child(g)
+		EndlessBiomes.CANYON:
+			# a trading post: a stall, barrels, crates, a table and a banner
+			kit.prop("props/Stall_Cart_Empty", at.call(0.0, -2.0), yaw)
+			kit.prop("props/Table_Large", at.call(-4.5, -1.0), yaw + 0.3)
+			for k in 3:
+				kit.prop("props/Barrel", at.call(3.5 + k * 0.9, 1.0 + (k % 2) * 0.7), 0.0)
+			kit.prop("props/Crate_Wooden", at.call(-2.8, 2.0), 0.3)
+			kit.prop("props/Chest_Wood", at.call(-1.6, 2.4), yaw)
+			kit.put("village/Prop_Support", Transform3D(Basis(), at.call(5.5, -3.5)))
+			kit.put("props/Banner_2", Transform3D(Basis(Vector3.UP, yaw - PI * 0.5), at.call(5.5, -3.5) + Vector3.UP * 3.0))
+		EndlessBiomes.WETLAND:
+			# a fishing hut on its islet and a jetty out to it from the road
+			kit.house(f * Transform3D(Basis(), Vector3(0, 0, 2.0)), 4, 6, 1, "Plaster")
+			var from := road + out * (Route.HALF_WIDTH + 0.8)
+			var to: Vector3 = at.call(0.0, -1.5)
+			var n := int(from.distance_to(to) / 2.0)
+			for k in n + 1:
+				var q := from.lerp(to, float(k) / maxf(n, 1))
+				q.y = lerpf(road.y - 0.2, c.y + 0.15, float(k) / maxf(n, 1))
+				kit.put("village/Floor_WoodDark", Transform3D(Basis(Vector3.UP, yaw), q))
+				if k % 2 == 1:
+					for sx: float in [-0.9, 0.9]:
+						kit.put("village/Prop_Support", Transform3D(Basis(), q + x * sx - Vector3.UP * 2.6))
+			kit.prop("props/Barrel", at.call(2.6, -2.0), 0.0)
+			kit.prop("props/Bucket_Wooden_1", at.call(-2.2, -2.2), 0.0)
+		_:
+			# a mountain hut: benches and a table out front, a flag, a woodpile
+			kit.house(f, 6, 6, 1, "UnevenBrick")
+			kit.prop("props/Table_Large", at.call(0.0, -5.5), yaw)
+			kit.prop("props/Bench", at.call(0.0, -4.4), yaw)
+			kit.prop("props/Bench", at.call(0.0, -6.6), yaw + PI)
+			kit.put("village/Prop_Support", Transform3D(Basis(), at.call(-5.0, -4.5)))
+			kit.put("props/Banner_1", Transform3D(Basis(Vector3.UP, yaw - PI * 0.5), at.call(-5.0, -4.5) + Vector3.UP * 3.0))
+			for k in 4:
+				kit.prop("props/Crate_Wooden", at.call(4.0 + (k % 2) * 0.9, -2.0) + Vector3.UP * (k / 2) * 0.8, 0.0)
+	kit.build(node, 900.0)
 
 
 ## Where a sign at road distance `s` goes: on the right verge, facing the rider.

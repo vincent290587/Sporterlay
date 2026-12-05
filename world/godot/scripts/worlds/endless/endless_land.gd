@@ -46,16 +46,18 @@ func base_height(x: float, z: float) -> float:
 	return base_noise.get_noise_2d(x, z) * 45.0
 
 
-func add_pad(centre: Vector2, radius: float, height: float, falloff: float) -> void:
+## `clear`: how far round it the scatter keeps trees and rocks away (EndlessScatter
+## asks for up to 90 m, which the small roadside scenes would turn into bare fields).
+func add_pad(centre: Vector2, radius: float, height: float, falloff: float, clear := 1e9) -> void:
 	var list := pads.duplicate()
-	list.append([centre, radius, height, falloff])
+	list.append([centre, radius, height, falloff, clear])
 	pads = list
 
 
 ## How far (m) a point is inside a pad's flat (negative outside); for the scatter.
 func pad_inside(x: float, z: float, margin: float) -> bool:
 	for p: Array in pads:
-		if Vector2(x, z).distance_to(p[0]) < float(p[1]) + margin:
+		if Vector2(x, z).distance_to(p[0]) < float(p[1]) + minf(margin, float(p[4])):
 			return true
 	return false
 
