@@ -30,6 +30,15 @@ var planned: Array = []        # [s, kind, data, node or null]
 var _next_s := 0.0
 var _index := 0
 var _summit := 0               # next col to plan a summit marker for
+var _col_sign := 0             # next col to plan its signs for
+var _hill_sign := 0            # next hill to plan its sign for
+
+## Made-up pass names for the signs at the foot of each col.
+const COL_NAMES := ["Col de la Roche Blanche", "Col du Pré Sauvage", "Col des Trois Croix",
+	"Col de Pierre Haute", "Col du Vent Froid", "Col de la Varenne", "Col des Aiguillettes",
+	"Col du Mont Tessard", "Col de l'Ours", "Col des Brumes", "Col du Grand Fau",
+	"Col de la Combe Noire", "Col des Sapins", "Col du Clos Martin", "Col de Bellerive",
+	"Col des Chamois", "Col du Pas de l'Aigle", "Col de la Croix Rousse"]
 
 
 func plan_up_to(s_max: float) -> void:
@@ -96,11 +105,37 @@ func plan_up_to(s_max: float) -> void:
 		var sr := route.right_at(ss)
 		_plan(ss, "summit", {"at": sp + sr * (Route.HALF_WIDTH + 4.5), "right": sr})
 		_summit = int(c[0]) + 1
+	# signs: a board at the foot of every col (name, length, average grade) and a
+	# post every km up it (km to the summit and the next km's grade); a small board
+	# at the foot of every hill
+	for c: Array in land.climbs.summits(_col_sign, s_max):
+		var top: float = float(c[1]) - EndlessClimbs.SUMMIT * 0.5
+		var up: float = c[3]
+		var foot := top - up
+		var rise := route.position_at(top).y - route.position_at(foot).y
+		var name: String = COL_NAMES[int(_rand(int(c[0]), 7) * COL_NAMES.size()) % COL_NAMES.size()]
+		_plan(foot - 30.0, "sign", _sign_at(foot - 30.0, "%s\n%.1f km  ·  %.1f %%  ·  +%d m" % [name.to_upper(), up / 1000.0, rise / up * 100.0, int(rise)], "col"))
+		var k := 1
+		while up - k * 1000.0 > 300.0:
+			var at := foot + k * 1000.0
+			var left := (top - at) / 1000.0
+			var g := (route.position_at(minf(at + 1000.0, top)).y - route.position_at(at).y) / minf(1000.0, top - at) * 100.0
+			_plan(at, "sign", _sign_at(at, "%.0f km\n%.0f %%" % [ceilf(left), g], "km"))
+			k += 1
+		_col_sign = int(c[0]) + 1
+	for h: Array in land.climbs.hills(_hill_sign, s_max):
+		var foot: float = h[1]
+		var hu: float = h[2]
+		var rise := route.position_at(foot + hu).y - route.position_at(foot).y
+		if rise > 12.0:
+			_plan(foot - 20.0, "sign", _sign_at(foot - 20.0, "%d m  ·  %.0f %%" % [int(hu), rise / hu * 100.0], "hill"))
+		_hill_sign = int(h[0]) + 1
 
 
 func _plan(s: float, kind: String, data: Dictionary) -> void:
 	planned.append([s, kind, data, null])
-	print("  landmark: %s at %.1f km" % [kind, s / 1000.0])
+	if kind != "sign":
+		print("  landmark: %s at %.1f km" % [kind, s / 1000.0])
 
 
 func _gap(i: int) -> float:
@@ -155,7 +190,74 @@ func _build(s: float, kind: String, data: Dictionary) -> Node3D:
 			_fort(node, data, rng)
 		"summit":
 			_summit_marker(node, data, rng)
+		"sign":
+			_sign(node, data)
 	return node
+
+
+## Where a sign at road distance `s` goes: on the right verge, facing the rider.
+func _sign_at(s: float, text: String, style: String) -> Dictionary:
+	var p := route.position_at(s)
+	var fwd := route.tangent_at(s)
+	return {"at": p + route.right_at(s) * (Route.HALF_WIDTH + 1.6), "fwd": fwd, "text": text, "style": style}
+
+
+## A roadside sign: a board on a post with its text (Label3D), facing the rider.
+## "col": a big white board with a green band; "km": a small white post plate like
+## the race's km markers; "hill": a small yellow board.
+func _sign(node: Node3D, data: Dictionary) -> void:
+	var fwd: Vector3 = data.fwd
+	var z := -fwd
+	var x := Vector3.UP.cross(z).normalized()
+	var face := Basis(x, Vector3.UP, z)
+	var at: Vector3 = data.at
+	var style: String = data.style
+	var size := Vector2(4.6, 2.0) if style == "col" else (Vector2(1.2, 1.05) if style == "km" else Vector2(2.0, 0.8))
+	var height := 2.4 if style == "col" else (1.2 if style == "km" else 1.6)
+	var board_col := Color(0.94, 0.94, 0.92) if style != "hill" else Color(0.96, 0.80, 0.22)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = board_col
+	mat.roughness = 0.8
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.42, 0.44, 0.46)
+	for px: float in ([-size.x * 0.35, size.x * 0.35] if style == "col" else [0.0]):
+		var post := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.09, height, 0.09)
+		post.mesh = pm
+		post.material_override = post_mat
+		post.transform = Transform3D(face, at + x * px + Vector3.UP * (height * 0.5 - 0.3))
+		node.add_child(post)
+	var board := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(size.x, size.y, 0.06)
+	board.mesh = bm
+	board.material_override = mat
+	var centre := at + Vector3.UP * (height - 0.3 + size.y * 0.5 - (0.2 if style == "km" else 0.0)) - z * 0.06
+	board.transform = Transform3D(face, centre)
+	node.add_child(board)
+	if style == "col":
+		var band := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(size.x, 0.3, 0.07)
+		band.mesh = bb
+		var green := StandardMaterial3D.new()
+		green.albedo_color = Color(0.12, 0.42, 0.22)
+		band.material_override = green
+		band.transform = Transform3D(face, centre + Vector3.UP * (size.y * 0.5 - 0.15))
+		node.add_child(band)
+	var label := Label3D.new()
+	label.text = data.text
+	label.font_size = 64
+	label.pixel_size = 0.0058 if style == "col" else (0.0072 if style == "km" else 0.0056)
+	label.modulate = Color(0.08, 0.08, 0.1)
+	label.outline_size = 0
+	label.shaded = false
+	label.double_sided = false
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.line_spacing = 4.0
+	label.transform = Transform3D(face, centre + z * 0.04 - Vector3.UP * (0.08 if style == "col" else 0.0))
+	node.add_child(label)
 
 
 ## A building frame at the roadside: origin `off` m out on `side`, z pointing away

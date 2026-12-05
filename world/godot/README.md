@@ -166,7 +166,10 @@ around the rider is generated as they ride and dropped behind them. The same
   cols: a village the road runs through, built from the village kit (valley); a lake
   with a jetty, a boathouse and a moored raft (autumn); Transylvania's castle on a
   crag in a clearing (dusk forest); the natural arch and a ruined desert fort from the
-  Raft pack (canyon). None yet in the wetland and alpine. A cairn with a banner on every col's summit. Pack models are
+  Raft pack (canyon). None yet in the wetland and alpine. A cairn with a banner on every col's summit. Signs
+  (`_sign`, a board and a Label3D): at the foot of every col its (made-up) name,
+  length, average grade and height gain; a post every km up it with the km left and
+  the next km's grade; a small yellow board at the foot of every hill. Pack models are
   loaded at world start, so building a landmark never stalls a frame.
 
 Sports PC, riding at ~50 km/h: valley 240 fps, dusk forest 171 fps, worst frame
