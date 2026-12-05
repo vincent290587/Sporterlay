@@ -1,7 +1,10 @@
 class_name EndlessSky
 extends Node3D
 ## The endless world's sky, sun (or moon), ambient light and fog, blended every frame
-## from the biomes' looks by where the rider is on the road (EndlessBiomes.weights).
+## from the biomes' looks by where the rider is on the road (EndlessBiomes.weights),
+## with the time of day (the sun climbs from mid-morning to noon and sinks to a golden
+## evening over DAY_S of riding, then stays there; the dusk forest keeps its moon) and
+## the weather (EndlessWeather) laid over them.
 
 ## Per biome: sky top/horizon/ground, light colour/energy/pitch/yaw, sun-in-sky
 ## colour, cloud shade, ambient colour/energy, fog colour/density, saturation, night.
@@ -40,6 +43,13 @@ var rider: Rider
 var rain := GPUParticles3D.new()
 var snow := GPUParticles3D.new()
 var _wind := Vector2.ZERO
+## Time of day, 0 morning, 0.5 noon, 1 golden evening; `--tod=0.9` fixes it.
+var tod := TOD_START
+var _tod_fixed := false
+const DAY_S := 8400.0          # riding time from TOD_START to evening (~2 h 20)
+const TOD_START := 0.12
+const MORNING := Color(1.0, 0.84, 0.70)
+const EVENING := Color(1.0, 0.70, 0.42)
 var _rain_mat: StandardMaterial3D
 var env := Environment.new()
 var sun := DirectionalLight3D.new()
@@ -72,6 +82,10 @@ func _ready() -> void:
 	sun.shadow_blur = 1.5
 	add_child(sun)
 	_make_precipitation()
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--tod="):
+			tod = clampf(float(a.substr(6)), 0.0, 1.0)
+			_tod_fixed = true
 	update(0.0)
 
 
@@ -136,6 +150,8 @@ func _process(delta: float) -> void:
 	_wind += Vector2(0.006, 0.0025) * delta   # cloud shadows drift ~20 m/s
 	RenderingServer.global_shader_parameter_set("cloud_wind", _wind)
 	if rider != null:
+		if not _tod_fixed and rider.speed > 0.5:
+			tod = minf(tod + delta / DAY_S * (1.0 - TOD_START), 1.0)
 		update(rider.distance)
 		var cam := get_viewport().get_camera_3d()
 		if cam != null:
@@ -151,7 +167,8 @@ func _dir(pitch: float, yaw: float) -> Vector3:
 func update(s: float) -> void:
 	var w := biomes.weights(s)
 	var v := {}
-	var dir := Vector3.ZERO
+	var pitch := 0.0
+	var yaw := 0.0
 	for b in EndlessBiomes.COUNT:
 		if w[b] <= 0.0:
 			continue
@@ -160,8 +177,25 @@ func update(s: float) -> void:
 			if key == "pitch" or key == "yaw":
 				continue
 			v[key] = look[key] * w[b] + v.get(key, look[key] * 0.0)
-		dir += _dir(look.pitch, look.yaw) * w[b]
-	dir = dir.normalized()
+		pitch += float(look.pitch) * w[b]
+		yaw += float(look.yaw) * w[b]
+	# time of day (not under the dusk forest's moon): the sun's height and bearing,
+	# and warm low light morning and evening
+	var day := 1.0 - float(v.night)
+	var high := sin(PI * tod)
+	var low := pow(1.0 - high, 1.5) * day
+	pitch = lerpf(pitch, -(9.0 + 50.0 * high) + (pitch + 35.0) * 0.25, 0.8 * day)
+	yaw += lerpf(-75.0, 75.0, tod) * day
+	var warm := MORNING.lerp(EVENING, smoothstep(0.3, 0.9, tod))
+	v.light = (v.light as Color).lerp(warm, low * 0.8)
+	v.energy = float(v.energy) * lerpf(1.0, 0.85, low)
+	v.horizon = (v.horizon as Color).lerp(warm.lerp(Color(1, 1, 1), 0.15), low * 0.65)
+	v.top = (v.top as Color).lerp(Color(0.30, 0.42, 0.70), low * 0.4)
+	v.sun_sky = (v.sun_sky as Color).lerp(warm, low * 0.85)
+	v.cloud = (v.cloud as Color).lerp(warm.darkened(0.05), low * 0.5)
+	v.fog = (v.fog as Color).lerp(warm.lerp(Color(1, 1, 1), 0.2), low * 0.45)
+	v.ambient = (v.ambient as Color).lerp(Color(0.56, 0.56, 0.74), low * 0.4)
+	var dir := _dir(pitch, yaw)
 	sun.transform = Transform3D(Basis.looking_at(dir, Vector3.UP), Vector3.ZERO)
 	sun.light_color = v.light
 	sun.light_energy = v.energy
