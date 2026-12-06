@@ -37,7 +37,7 @@ void light() {
 			vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
 			vec2 q = (INV_VIEW_MATRIX * vec4(vp.xyz / vp.w, 1.0)).xz * 0.006 + cloud_wind;
 			float n = vnoise(q) * 0.65 + vnoise(q * 2.3 + vec2(5.1, 1.7)) * 0.35;
-			lit *= 1.0 - cloud_shadow * smoothstep(0.46, 0.62, n);
+			lit *= 1.0 - cloud_shadow * smoothstep(0.6, 0.7, n);   // ~as much sky as the clouds cover
 		}
 		float high = smoothstep(0.55, 0.63, ndl) * lit;
 		float rim = smoothstep(0.66, 0.76, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;

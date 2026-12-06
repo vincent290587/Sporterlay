@@ -80,7 +80,7 @@ void sky() {
 	if (!AT_CUBEMAP_PASS && h > 0.0) {
 		vec2 uv = d.xz / (h + 0.12) * 1.2 + vec2(TIME * 0.004, TIME * 0.002);
 		float n = fbm(uv);
-		float cover = smoothstep(mix(0.5, 0.2, overcast), mix(0.64, 0.42, overcast), n) * smoothstep(0.0, 0.12, h);
+		float cover = smoothstep(mix(0.63, 0.2, overcast), mix(0.74, 0.42, overcast), n) * smoothstep(0.0, 0.12, h);
 		float shade = smoothstep(0.55, 0.78, fbm(uv - LIGHT0_DIRECTION.xz * 0.05));
 		vec3 cloud = mix(vec3(1.0), cloud_shade, clamp(1.0 - (n - 0.5) * 4.0 + shade * 0.5, 0.0, 1.0) * 0.6);
 		cloud = mix(cloud, overcast_color * (0.85 + 0.25 * n), overcast * 0.8);
