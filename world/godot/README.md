@@ -163,6 +163,12 @@ around the rider is generated as they ride and dropped behind them. The same
   its height and bearing, and warm low light, sky and clouds morning and evening.
   The dusk forest keeps its moon. `--tod=0..1` fixes it (0 morning, 0.5 noon, 1
   evening).
+- **`EndlessNight`**: the dusk forest's fire and bats, as in Transylvania. Torch
+  pairs every 40 m of road (`TransTorches` meshes and flame shader, placed in the
+  tile's scatter); each tile hands its flames over and a pool of 12 omni lights (2
+  with shadows) follows the nearest, flickering, so the cost doesn't grow with the
+  torches. Bats: a group of 2-7 low over the road every ~14 m and a flock of 18-37
+  wheeling higher every ~200 m, one MultiMesh per tile flown by `bat.gdshader`.
 - **`EndlessWeather`**: stretches of 3-7 km, each fair, cloudy, drizzle, mist or
   (alpine) snow, picked by biome and blended over 600 m. `EndlessSky` lays it over the
   biome's look: an overcast sky (`overcast` in `journey_sky.gdshader`, which also hides

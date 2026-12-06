@@ -104,6 +104,11 @@ func setup(seed: int) -> void:
 	kinds["lily"] = {"mesh": lily_pads(_rng), "mat": toon, "far": 200.0, "shadows": false, "lod": "ferns"}
 
 	# grass: the valley's four types, flowers, all tinted per instance
+	# the dusk forest's torches (Transylvania's) and their flames
+	kinds["torch"] = {"mesh": TransTorches._torch_mesh(), "mat": toon, "far": 400.0, "shadows": true, "lod": "props"}
+	var flame := ShaderMaterial.new()
+	flame.shader = load("res://shaders/flame.gdshader")
+	kinds["flame"] = {"mesh": TransTorches._flame_mesh(), "mat": flame, "far": 1200.0, "shadows": false, "lod": ""}
 	# far clumps: the tall grass drawn 3x, faded in its own copy of the material
 	var far_grass: ShaderMaterial = grass.duplicate()
 	Lod.add_param("grass", far_grass, "fade_start", 360.0)

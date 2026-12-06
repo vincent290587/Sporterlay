@@ -21,6 +21,7 @@ var route: StreamRoute
 var land: EndlessLand
 var kit: EndlessKit
 var landmarks: EndlessLandmarks
+var night: EndlessNight
 var rider: Rider
 var ground_mat: Material
 var road_mat: Material
@@ -193,6 +194,13 @@ func _collect(limit: int) -> void:
 			wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(wi)
 		add_child(node)
+		if night != null:
+			if r.has("fires"):
+				night.add(key, r["fires"])
+			if r.has("bats"):
+				var bn := night.bat_node(r["bats"])
+				if bn != null:
+					node.add_child(bn)
 		if r.has("props"):
 			var props: Dictionary = r["props"]
 			for kind: String in props:
@@ -219,6 +227,8 @@ func _unload() -> void:
 			for c in node.find_children("*", "GeometryInstance3D", true, false):
 				geo.append(c)
 			Lod.forget(geo)
+			if night != null:
+				night.drop(key)
 			node.queue_free()
 			_tiles.erase(key)
 

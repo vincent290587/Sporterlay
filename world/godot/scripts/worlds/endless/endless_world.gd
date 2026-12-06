@@ -42,6 +42,10 @@ func build(parent: Node3D, seed: int) -> void:
 	landmarks.seed = seed
 	parent.add_child(landmarks)
 	stream.landmarks = landmarks
+	var night := EndlessNight.new()
+	night.name = "Night"
+	parent.add_child(night)
+	stream.night = night
 	stream.name = "Stream"
 	stream.kit = kit
 	stream.route = route
