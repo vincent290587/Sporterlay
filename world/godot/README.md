@@ -179,6 +179,12 @@ around the rider is generated as they ride and dropped behind them. The same
   MultiMesh per tile flown by `bat_hunt.gdshader` (from the giant-world branch's
   Transylvania: fast loops and figures of eight round a drifting point, banked into
   the turns, a flutter on top).
+- **`EndlessLeaves`**: autumn leaves falling from the trees within 45 m of the road
+  (autumn trees in their own colours, fewer from the dusk forest's rusty beeches).
+  The scatter gives each tree up to 40 leaves in the air at once; one MultiMesh per
+  tile, flown by `leaf_fall.gdshader`: each drops from its spot in the crown, swinging
+  like a pendulum (or tumbling end over end, faster), drifting with the `wind`
+  uniform, and starts again at the top. Only drawn within 75 m (`fade_end`).
 - **`EndlessWeather`**: stretches of 3-7 km, each fair, cloudy, drizzle, mist or
   (alpine) snow, picked by biome and blended over 600 m. `EndlessSky` lays it over the
   biome's look: an overcast sky (`overcast` in `journey_sky.gdshader`, which also hides
@@ -338,6 +344,7 @@ come.
 | `scripts/worlds/valley/` | `ValleyWorld`, `ValleyTerrain`, `ValleyScenery` |
 | `scripts/worlds/riverlands/` | `RiverWorld`, `RiverLand` (terrain, water, maps, biomes), `RiverRoad` (A*), `RiverCliffs` (strata skin, scree, ledges), `RiverEcology` (species, competition, age, understory), `RiverScenery` (order, ground cover, bridges, fences) |
 | `shaders/` | Shared toon lighting (`toon.gdshaderinc`), ground/props, foliage (cut-out leaves, crown normals, sway), `toon_lod` + `lod_fade.gdshaderinc` (per-instance tier dissolve), grass, water, sky |
+| `shaders/leaf_fall.gdshader` | The endless world's falling leaves: per-instance fall height, time, phase and kind in `INSTANCE_CUSTOM`, colour in the instance colour; tune the drift (`wind`) and draw distance (`fade_start`/`fade_end`) with its uniforms |
 | `shaders/road_gravel.gdshader` | The endless road: its vertex colours plus fine gravel (a mottle of 4.5 cm stones, faded out by 14 m) and glints of the sun, moon and torches in tilted stone facets out to ~28 m (`TOON_GLINT` hook in `toon.gdshaderinc`; tune with its uniforms) |
 
 A new world is a class with `route` and `build(parent, seed)`, registered in

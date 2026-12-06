@@ -201,6 +201,10 @@ func _collect(limit: int) -> void:
 				var bn := night.bat_node(r["bats"])
 				if bn != null:
 					node.add_child(bn)
+		if r.has("leaves"):
+			var ln := EndlessLeaves.node(r["leaves"])
+			if ln != null:
+				node.add_child(ln)
 		if r.has("props"):
 			var props: Dictionary = r["props"]
 			for kind: String in props:

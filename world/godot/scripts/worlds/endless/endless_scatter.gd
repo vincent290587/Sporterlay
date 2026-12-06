@@ -14,6 +14,16 @@ const FAR_GRASS_REACH := 420.0
 ## The far clumps' tint per biome (EndlessBiomes order; canyon has none).
 const GRASS_TINT := [Color(0.55, 0.72, 0.30), Color(0.80, 0.64, 0.33), Color(0.28, 0.36, 0.20),
 	Color(0.88, 0.75, 0.48), Color(0.48, 0.60, 0.27), Color(0.58, 0.66, 0.30)]
+## Falling leaves' colours ([dark, light]) per autumn tree kind: their crowns' own,
+## a touch brighter (a single leaf against the light), and the green broadleaf turning.
+const LEAF_COLORS := {
+	"orange": [Color(0.70, 0.32, 0.10), Color(1.0, 0.62, 0.22)],
+	"red": [Color(0.58, 0.14, 0.08), Color(0.92, 0.34, 0.16)],
+	"yellow": [Color(0.70, 0.55, 0.12), Color(1.0, 0.86, 0.30)],
+	"birch": [Color(0.75, 0.60, 0.14), Color(1.0, 0.90, 0.40)],
+	"broad": [Color(0.55, 0.55, 0.16), Color(0.86, 0.74, 0.26)],
+	"beech": [Color(0.40, 0.21, 0.10), Color(0.62, 0.36, 0.16)],
+}
 
 
 static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int) -> Dictionary:
@@ -31,6 +41,9 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 	forest.seed = seed + 900
 	forest.frequency = 0.004
 	forest.fractal_octaves = 3
+	var leaves := PackedFloat32Array()
+	var leaf_rng := RandomNumberGenerator.new()   # its own, so the leaves don't move the trees
+	leaf_rng.seed = hash(Vector3i(key.x, key.y, seed + 77))
 
 	# trees, shrubs, cacti, rocks: one candidate per cell
 	var x := 0.0
@@ -69,7 +82,10 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 						var s := rng.randf_range(0.7, 1.3)
 						var pick := rng.randf()
 						var kind := "orange" if pick < 0.35 else ("red" if pick < 0.55 else ("yellow" if pick < 0.75 else ("birch" if pick < 0.9 else "broad")))
-						put.call("%s%d" % [kind, rng.randi() % 3], pos, yaw, s, s * rng.randf_range(0.9, 1.15), tint)
+						var sy := s * rng.randf_range(0.9, 1.15)
+						put.call("%s%d" % [kind, rng.randi() % 3], pos, yaw, s, sy, tint)
+						if rd < EndlessLeaves.REACH:
+							EndlessLeaves.add_tree(leaves, leaf_rng, pos, s, sy, rd, LEAF_COLORS[kind], 0.5 if kind == "broad" else 1.0)
 					elif r < 0.65 and rng.randf() < 0.12:
 						put.call("bush", pos, yaw, rng.randf_range(0.8, 1.4), rng.randf_range(0.7, 1.1), Color(0.75, 0.55, 0.3).darkened(rng.randf() * 0.2))
 				EndlessBiomes.DUSK:
@@ -81,7 +97,10 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 						elif pick < 0.22:
 							put.call("twisted%d" % (rng.randi() % 5), pos, yaw, s, s, tint)
 						elif pick < 0.4:
-							put.call("beech%d" % (rng.randi() % 3), pos, yaw, s, s * rng.randf_range(0.9, 1.1), tint.darkened(0.1))
+							var sy := s * rng.randf_range(0.9, 1.1)
+							put.call("beech%d" % (rng.randi() % 3), pos, yaw, s, sy, tint.darkened(0.1))
+							if rd < EndlessLeaves.REACH:
+								EndlessLeaves.add_tree(leaves, leaf_rng, pos, s, sy, rd, LEAF_COLORS["beech"], 0.6)
 						else:
 							put.call("spruce%d" % (rng.randi() % 3), pos, yaw, s, s * rng.randf_range(0.95, 1.2), tint)
 					elif rng.randf() < 0.05:
@@ -139,6 +158,8 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 					elif r < 0.15:
 						_rock(put, rng, pos, rd)
 		x += CELL
+	if not leaves.is_empty():
+		tile["leaves"] = leaves
 
 	# grass and flowers by the road, thinning out to GRASS_REACH (a carpet near the
 	# road, as dense as the giant world's); ferns in the dusk forest
