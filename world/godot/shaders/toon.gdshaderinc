@@ -2,6 +2,9 @@
 // brighter band facing it, and a thin rim. Ambient light fills the shadow side.
 // Point lights (torches) light softly, in a few broad bands of their falloff.
 // Drifting cloud shadows dim the sun where `cloud_shadow` (a global, 0 = none) is set.
+// A shader that #defines TOON_GLINT before including this adds glints of the lights
+// in small facets: it provides `float toon_glint(vec3 light, vec3 view)` (view space),
+// called for every light, times the light's colour and its lit amount.
 
 global uniform float cloud_shadow;
 global uniform vec2 cloud_wind;
@@ -30,6 +33,9 @@ void light() {
 		float a = ATTENUATION;
 		float banded = mix(a, floor(a * 4.0 + 0.6) / 4.0, 0.22);
 		DIFFUSE_LIGHT += LIGHT_COLOR / PI * smoothstep(-0.15, 0.35, ndl) * banded;
+#ifdef TOON_GLINT
+		SPECULAR_LIGHT += LIGHT_COLOR * toon_glint(LIGHT, VIEW) * a * 0.5;
+#endif
 	} else {
 		float lit = smoothstep(0.0, 0.08, ndl) * smoothstep(0.3, 0.7, ATTENUATION);
 		if (cloud_shadow > 0.001) {
@@ -42,5 +48,8 @@ void light() {
 		float high = smoothstep(0.55, 0.63, ndl) * lit;
 		float rim = smoothstep(0.66, 0.76, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
 		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (lit * 0.85 + high * 0.15 + rim * 0.2);
+#ifdef TOON_GLINT
+		SPECULAR_LIGHT += LIGHT_COLOR * toon_glint(LIGHT, VIEW) * lit;
+#endif
 	}
 }

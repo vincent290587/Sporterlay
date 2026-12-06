@@ -36,12 +36,12 @@ var _want := {}
 
 
 func _ready() -> void:
-	var toon := ShaderMaterial.new()
-	toon.shader = load("res://shaders/toon_vcol.gdshader")
 	var ground := ShaderMaterial.new()
 	ground.shader = load("res://shaders/canyon_ground.gdshader")   # canyon detail by vertex alpha
 	ground_mat = ground
-	road_mat = toon
+	var road := ShaderMaterial.new()
+	road.shader = load("res://shaders/road_gravel.gdshader")
+	road_mat = road
 	var water := ShaderMaterial.new()
 	water.shader = load("res://shaders/water.gdshader")
 	water.set_shader_parameter("shallow", Color(0.34, 0.42, 0.26))   # tea-green wetland water

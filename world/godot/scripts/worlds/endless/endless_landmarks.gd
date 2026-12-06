@@ -214,7 +214,7 @@ func _plan_scenes(s_max: float) -> void:
 		var s := _scene_s
 		_scene_i += 1
 		_scene_s += lerpf(1000.0, 3000.0, _rand(_scene_i, 11))
-		var busy := absf(s - _next_s) < 700.0
+		var busy := absf(s - _next_s) < 700.0 or land.climbs.in_switchbacks(s, 300.0)
 		for pl: Array in planned:
 			if pl[1] != "sign" and pl[1] != "scene" and absf(float(pl[0]) - s) < 500.0:
 				busy = true

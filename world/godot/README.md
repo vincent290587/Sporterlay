@@ -128,7 +128,8 @@ around the rider is generated as they ride and dropped behind them. The same
 
 - **`StreamRoute`** (extends `Route`): the road, integrated from s = 0 in 2 m steps.
   Heading: a slow wander of at most ~70 deg round one direction plus bends (it can
-  never cross itself). Height: the land's own bumps looked at 60-420 m ahead, grade
+  never cross itself); in a switchback section the wander is pinned to one direction
+  and the legs and hairpins are added on top. Height: the land's own bumps looked at 60-420 m ahead, grade
   eased in and capped at 5 %, plus the cols and hills exactly; 9.5 % at most overall. Only ~6 km either side of the rider is kept (`ensure`, `trim`).
 - **`EndlessClimbs`**: a col every 4-10 km: 150-450 m over 3-7 km (eased profile,
   ~5-6.5 % on the long middle, capped at 9 %), a short summit, a descent. Between
@@ -136,7 +137,13 @@ around the rider is generated as they ride and dropped behind them. The same
   between them (before, over half the road was under 1 %; now about a third). The road
   follows it and the land rises with it, less away from the road (a shoulder with
   the valley below); the land's own bumps are flattened on a col so the grade is
-  clean.
+  clean. Switchbacks: 75 % of cols climb the steep middle of the way up (30-82 % of
+  it) in 3-9 legs of 130-240 m at 80 deg either side of a fixed direction, joined by
+  12 m-radius hairpins, and 40 % come down part of the descent that way too. The
+  height profile along the road is unchanged, only the road's path. Between legs the
+  tile blends its road bed and the col's rise from the two nearest legs
+  (`EndlessLand`, only in tiles near a section), so the hillside slopes evenly from
+  one leg to the next; roadside scenes keep 300 m away.
 - **`EndlessBiomes`**: the road in 6-10 km stretches (seeded order, starting in the
   valley), blended over 1.2 km: relief and ground colours per biome. Six biomes:
   valley, autumn, dusk forest, canyon, wetland (a causeway through still water with
@@ -331,6 +338,7 @@ come.
 | `scripts/worlds/valley/` | `ValleyWorld`, `ValleyTerrain`, `ValleyScenery` |
 | `scripts/worlds/riverlands/` | `RiverWorld`, `RiverLand` (terrain, water, maps, biomes), `RiverRoad` (A*), `RiverCliffs` (strata skin, scree, ledges), `RiverEcology` (species, competition, age, understory), `RiverScenery` (order, ground cover, bridges, fences) |
 | `shaders/` | Shared toon lighting (`toon.gdshaderinc`), ground/props, foliage (cut-out leaves, crown normals, sway), `toon_lod` + `lod_fade.gdshaderinc` (per-instance tier dissolve), grass, water, sky |
+| `shaders/road_gravel.gdshader` | The endless road: its vertex colours plus fine gravel (a mottle of 4.5 cm stones, faded out by 14 m) and glints of the sun, moon and torches in tilted stone facets out to ~28 m (`TOON_GLINT` hook in `toon.gdshaderinc`; tune with its uniforms) |
 
 A new world is a class with `route` and `build(parent, seed)`, registered in
 `main.gd`'s `worlds`.

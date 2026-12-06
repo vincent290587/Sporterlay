@@ -16,7 +16,7 @@ var landmarks := EndlessLandmarks.new()
 
 func build(parent: Node3D, seed: int) -> void:
 	land.setup(seed)
-	route.setup(seed, land.base_height, land.climbs.height_at, land.climbs.on_climb)
+	route.setup(seed, land.base_height, land.climbs.height_at, land.climbs.on_climb, land.climbs.switchback)
 	var plan := []
 	for k in range(1, 7):
 		plan.append("%s at %.1f km" % [EndlessBiomes.NAMES[land.biomes.kinds[k]], land.biomes.starts[k] / 1000.0])
@@ -25,6 +25,11 @@ func build(parent: Node3D, seed: int) -> void:
 	for c: Array in land.climbs.summits(0, 60000.0):
 		cols.append("%.1f km (+%d m over %.1f km)" % [float(c[1]) / 1000.0, int(c[2]), float(c[3]) / 1000.0])
 	print("  cols at: ", ", ".join(cols))
+	var sbs := []
+	for i in land.climbs.sb_starts.size():
+		if land.climbs.sb_starts[i] < 60000.0:
+			sbs.append("%.1f-%.1f km" % [land.climbs.sb_starts[i] / 1000.0, land.climbs.sb_ends[i] / 1000.0])
+	print("  switchbacks at: ", ", ".join(sbs))
 	sky.name = "Sky"
 	sky.biomes = land.biomes
 	var weather := EndlessWeather.new()

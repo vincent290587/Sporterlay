@@ -21,6 +21,7 @@ var base := 0
 var base_height: Callable     # (x, z) -> m, the land the road follows
 var climb: Callable           # (s) -> m, the cols (EndlessClimbs) on top of it
 var on_climb: Callable        # (s) -> 0..1, how much the land is flattened for a col
+var switchback: Callable      # (s) -> EndlessClimbs.switchback
 var _wander := FastNoiseLite.new()
 var _bend := FastNoiseLite.new()
 var _wiggle := FastNoiseLite.new()
@@ -32,8 +33,9 @@ var _hb := 0.0                # _h without the cols and hills
 var _g := 0.0
 
 
-func setup(seed: int, height: Callable, climb_at: Callable, on_climb_at: Callable) -> void:
+func setup(seed: int, height: Callable, climb_at: Callable, on_climb_at: Callable, switchback_at: Callable) -> void:
 	base_height = height
+	switchback = switchback_at
 	climb = climb_at
 	on_climb = on_climb_at
 	length = 1e12
@@ -48,7 +50,17 @@ func setup(seed: int, height: Callable, climb_at: Callable, on_climb_at: Callabl
 	_h = _hb + climb_at.call(0.0)
 
 
+## In a switchback section the wander is pinned to its direction at the section's
+## middle (so the legs stay parallel) and the legs and hairpins are added on top.
 func heading_at(s: float) -> float:
+	var h := _free_heading(s)
+	var sb: Vector3 = switchback.call(s)
+	if sb.z >= 0.0:
+		h = lerpf(h, _free_heading(sb.z), sb.x) + sb.y
+	return h
+
+
+func _free_heading(s: float) -> float:
 	return 1.2 * _wander.get_noise_1d(s) + 0.35 * _bend.get_noise_1d(s) + 0.12 * _wiggle.get_noise_1d(s)
 
 

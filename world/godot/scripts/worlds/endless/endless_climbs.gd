@@ -7,11 +7,22 @@ extends RefCounted
 ## long. The profile is a function of road distance; the road follows it exactly
 ## (StreamRoute) and the land rises with it round the road (EndlessLand), so it's a
 ## pass, not a ramp. Thread-safe after setup().
+##
+## Most cols climb their steepest part in switchbacks (`switchback`), and some
+## come down in them too: straight legs of 130-240 m at 80 deg either side of a
+## fixed direction, joined by hairpins of radius SB_RADIUS. The profile along the
+## road doesn't change, only where the road goes; the legs climb on top of each
+## other (EndlessLand blends the slope between them).
 
 const FIRST := 3000.0
 const REACH := 2.0e6
 const SUMMIT := 250.0
 const HILL_TOP := 60.0
+const SB_RADIUS := 12.0      # m, the hairpins' (the road's centre line)
+const SB_ANGLE := 1.4        # rad, the legs either side of the section's direction
+const SB_BLEND := 120.0      # m either side where the road eases into the fixed direction
+const SB_ODDS_UP := 0.75
+const SB_ODDS_DOWN := 0.4
 
 var starts := PackedFloat32Array()    # where each climb starts...
 var ups := PackedFloat32Array()       # ...its length up
@@ -21,6 +32,10 @@ var hill_starts := PackedFloat32Array()   # the short hills between them, same l
 var hill_ups := PackedFloat32Array()
 var hill_heights := PackedFloat32Array()
 var hill_downs := PackedFloat32Array()
+var sb_starts := PackedFloat32Array()     # switchback sections: where each starts...
+var sb_ends := PackedFloat32Array()       # ...ends
+var sb_legs := PackedFloat32Array()       # ...the legs' length
+var sb_sides := PackedFloat32Array()      # ...+1/-1: which way the first leg turns
 
 
 ## The wetland stays flat (its water follows the road): cols and hills keep out of it.
@@ -47,6 +62,8 @@ func setup(seed: int, p_biomes: EndlessBiomes) -> void:
 		ups.append(up)
 		heights.append(h)
 		downs.append(down)
+		_switchbacks(rng, s + up * 0.3, s + up * 0.82, SB_ODDS_UP)
+		_switchbacks(rng, s + up + SUMMIT + down * 0.2, s + up + SUMMIT + down * 0.7, SB_ODDS_DOWN)
 		prev_end = s + up + SUMMIT + down
 		s = prev_end + rng.randf_range(4000.0, 10000.0)
 
@@ -70,6 +87,67 @@ func _hills(rng: RandomNumberGenerator, a: float, b: float) -> void:
 		hill_heights.append(hh)
 		hill_downs.append(hd)
 		t += hu + HILL_TOP + hd + rng.randf_range(600.0, 2800.0)
+
+
+## A switchback section somewhere in [a, b], with `odds`: as many legs as fit.
+func _switchbacks(rng: RandomNumberGenerator, a: float, b: float, odds: float) -> void:
+	var pick := rng.randf()
+	var leg := rng.randf_range(130.0, 240.0)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var want := rng.randi_range(4, 9)
+	if pick >= odds:
+		return
+	var turn := SB_ANGLE * SB_RADIUS   # entry and exit turns; a hairpin is twice that
+	# entry turn + n legs + (n - 1) hairpins + exit turn
+	var n := mini(want, int((b - a) / (leg + 2.0 * turn)))
+	if n < 3:
+		return
+	var length := n * (leg + 2.0 * turn)
+	var start := a + rng.randf_range(0.0, b - a - length)
+	sb_starts.append(start)
+	sb_ends.append(start + length)
+	sb_legs.append(leg)
+	sb_sides.append(side)
+
+
+## The switchbacks at road distance `s`: (how far the road's heading is pinned to
+## the section's direction 0..1, the heading's offset from it in rad, the road
+## distance of the section's middle, where that direction is taken), or z = -1.
+func switchback(s: float) -> Vector3:
+	var i := _find(sb_starts, s + SB_BLEND)
+	if i < 0:
+		return Vector3(0.0, 0.0, -1.0)
+	var a := sb_starts[i]
+	var e := sb_ends[i]
+	if s > e + SB_BLEND:
+		return Vector3(0.0, 0.0, -1.0)
+	var k := smoothstep(a - SB_BLEND, a, s) * (1.0 - smoothstep(e, e + SB_BLEND, s))
+	var turn := SB_ANGLE * SB_RADIUS
+	var leg := sb_legs[i]
+	var side := sb_sides[i]
+	var u := s - a
+	var off := 0.0
+	if u <= 0.0 or s >= e:
+		off = 0.0
+	elif u < turn:
+		off = side * u / SB_RADIUS                      # into the first leg
+	elif e - s < turn:
+		var n := int(round((e - a) / (leg + 2.0 * turn)))
+		var last := side * (1.0 if n % 2 == 1 else -1.0)
+		off = last * (e - s) / SB_RADIUS                # out of the last one
+	else:
+		var v := u - turn
+		var j := int(v / (leg + 2.0 * turn))
+		var w := v - j * (leg + 2.0 * turn)
+		var dir := side * (1.0 if j % 2 == 0 else -1.0)
+		off = dir * SB_ANGLE if w < leg else dir * (SB_ANGLE - (w - leg) / SB_RADIUS)
+	return Vector3(k, off, (a + e) * 0.5)
+
+
+## Whether `s` is within `margin` of a switchback section.
+func in_switchbacks(s: float, margin: float) -> bool:
+	var i := _find(sb_starts, s + margin)
+	return i >= 0 and s < sb_ends[i] + margin
 
 
 ## Where the wetland that [a, b] (with a margin) runs into ends, or -1 if it doesn't.

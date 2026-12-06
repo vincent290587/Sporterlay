@@ -16,6 +16,7 @@ const FAR_STEP := 16.0
 const ROAD_REACH := 48.0
 const FINE := 60.0              # road distance is exact within this
 const COARSE := 32.0            # elsewhere it comes from a 32 m grid
+const OTHER_LEG := 90.0         # m of road apart: another switchback leg
 
 const DIRT := Color(0.58, 0.48, 0.34)
 
@@ -63,11 +64,12 @@ func pad_inside(x: float, z: float, margin: float) -> bool:
 
 
 ## Height before the road's bed is carved, `d` m from the road, with biome weights `w`.
-func natural(x: float, z: float, d: float, w: PackedFloat32Array, s: float) -> float:
+## `col`: the col's height there, if not climbs.height_at(s) (between switchbacks).
+func natural(x: float, z: float, d: float, w: PackedFloat32Array, s: float, col := NAN) -> float:
 	# the cols raise the whole country round the road with them
 	# the land rises less away from the road, so a col climbs a shoulder with the
 	# valley falling away below it (the mountains further out are added on top)
-	var c := climbs.height_at(s) * (1.0 - 0.65 * smoothstep(60.0, 700.0, d))
+	var c := (climbs.height_at(s) if is_nan(col) else col) * (1.0 - 0.65 * smoothstep(60.0, 700.0, d))
 	var h := base_height(x, z) * (1.0 - 0.8 * climbs.on_climb(s)) + c + detail.get_noise_2d(x, z) * 1.5
 	for k in EndlessBiomes.COUNT:
 		if w[k] > 0.001:
@@ -130,6 +132,41 @@ func build_tile(key: Vector2i, far: bool, road: Array) -> Dictionary:
 						rd[k] = d
 						rh[k] = p.y
 						rss[k] = rs[q]
+	# between switchback legs: the nearest point of another leg too, so the slope
+	# between them is blended from both instead of stepping where they meet
+	var rd2 := PackedFloat32Array()
+	var rh2 := PackedFloat32Array()
+	var rss2 := PackedFloat32Array()
+	var legs := false
+	if not far:
+		for q in range(0, rs.size(), 8):
+			if climbs.in_switchbacks(rs[q], 100.0):
+				legs = true
+				break
+	if legs:
+		rd2.resize(g * g)
+		rh2.resize(g * g)
+		rss2.resize(g * g)
+		rd2.fill(1e9)
+		var reach := int(ceil(FINE / step))
+		for q in rp.size():
+			var p := rp[q]
+			var ci := int(round((p.x - x0) / step)) + 1
+			var cj := int(round((p.z - z0) / step)) + 1
+			if ci < -reach or cj < -reach or ci > g + reach or cj > g + reach:
+				continue
+			for j in range(maxi(cj - reach, 0), mini(cj + reach, g - 1) + 1):
+				var dz := z0 + (j - 1) * step - p.z
+				for i in range(maxi(ci - reach, 0), mini(ci + reach, g - 1) + 1):
+					var k := j * g + i
+					if absf(rs[q] - rss[k]) < OTHER_LEG:
+						continue
+					var dx := x0 + (i - 1) * step - p.x
+					var d := sqrt(dx * dx + dz * dz)
+					if d < rd2[k]:
+						rd2[k] = d
+						rh2[k] = p.y
+						rss2[k] = rs[q]
 	# coarse distance on a 32 m lattice (every 4th road point), interpolated
 	var cs := COARSE if not far else 128.0
 	var cn := int(size / cs) + 3
@@ -174,9 +211,16 @@ func build_tile(key: Vector2i, far: bool, road: Array) -> Dictionary:
 			var s_near := rss[k] if rd[k] < FINE else lerpf(lerpf(csd[jj * cn + ii], csd[jj * cn + ii + 1], tx), lerpf(csd[(jj + 1) * cn + ii], csd[(jj + 1) * cn + ii + 1], tx), tz)
 			var w := biomes.weights(s_near)
 			wts.append(w)
-			var h := natural(x, z, d, w, s_near)
+			var bed := rh[k]
+			var col := NAN
+			if legs and rd[k] < FINE and rd2[k] < FINE:
+				# symmetric in the two legs, so it's the same from either side
+				var t := smoothstep(0.2, 0.8, rd[k] / (rd[k] + rd2[k]))
+				bed = lerpf(rh[k], rh2[k], t)
+				col = lerpf(climbs.height_at(s_near), climbs.height_at(rss2[k]), t)
+			var h := natural(x, z, d, w, s_near, col)
 			if rd[k] < ROAD_REACH:
-				h = lerpf(rh[k] - 0.15, h, smoothstep(Route.HALF_WIDTH + 6.0, ROAD_REACH, rd[k]))
+				h = lerpf(bed - 0.15, h, smoothstep(Route.HALF_WIDTH + 6.0, ROAD_REACH, rd[k]))
 			# far tiles sit under the near ones, well under near the road (their
 			# coarse road distance can't match the near tiles' exactly)
 			heights[k] = h - ((1.5 + 10.0 * (1.0 - smoothstep(500.0, 900.0, d))) if far else 0.0)
