@@ -264,7 +264,8 @@ static func scatter(tile: Dictionary, road: Array, land: EndlessLand, seed: int)
 
 ## The dusk forest's torches (a pair every TORCH_GAP m of road, each flame recorded in
 ## tile["fires"] for EndlessNight's lights) and bats (tile["bats"]): groups low over
-## the road every ~14 m and a big flock circling higher every ~200 m.
+## the road every ~30 m and a big flock hunting over the trees every ~300 m. Life size
+## (25-45 cm across, EndlessNight.BAT_SPAN), flown in bat_hunt.gdshader.
 static func _night(tile: Dictionary, road: Array, biomes: EndlessBiomes, put: Callable, rng: RandomNumberGenerator) -> void:
 	var rp: PackedVector3Array = road[0]
 	var rs: PackedFloat32Array = road[1]
@@ -273,7 +274,8 @@ static func _night(tile: Dictionary, road: Array, biomes: EndlessBiomes, put: Ca
 	var bats := PackedFloat32Array()
 	var add_bat := func(c: Vector3, r: float, h: float) -> void:
 		var w := rng.randf_range(4.5, 8.0) / r * (-1.0 if rng.randf() < 0.3 else 1.0)
-		bats.append_array(PackedFloat32Array([c.x, c.y, c.z, rng.randf_range(1.0, 1.6), r, w, h, rng.randf() * TAU]))
+		var size := rng.randf_range(EndlessNight.BAT_SPAN.x, EndlessNight.BAT_SPAN.y) / EndlessNight.BAT_MESH_SPAN
+		bats.append_array(PackedFloat32Array([c.x, c.y, c.z, size, r, w, h, rng.randf() * TAU]))
 	for q in rp.size():
 		var p := rp[q]
 		if p.x < o.x or p.z < o.y or p.x >= o.x + EndlessLand.TILE or p.z >= o.y + EndlessLand.TILE:
@@ -296,16 +298,17 @@ static func _night(tile: Dictionary, road: Array, biomes: EndlessBiomes, put: Ca
 				put.call("torch", base, rng.randf() * TAU, 1.0, rng.randf_range(0.95, 1.08), Color.WHITE)
 				put.call("flame", base + Vector3.UP * 2.45, rng.randf() * TAU, 1.0, 1.0, Color.WHITE)
 				fires.append(base + Vector3.UP * 2.75)
-		# bats: a small group over the road every few metres of road...
-		if rng.randf() < 2.0 / 14.0 * dusk:
-			var c := p + rt * rng.randf_range(-14.0, 14.0)
-			for _j in 2 + rng.randi() % 6:
-				add_bat.call(c, rng.randf_range(4.0, 14.0), rng.randf_range(3.0, 11.0))
-		# ...and now and then a big flock wheeling over the trees
-		if rng.randf() < 2.0 / 200.0 * dusk:
-			var c := p + rt * rng.randf_range(-40.0, 40.0)
-			for _j in 18 + rng.randi() % 20:
-				add_bat.call(c, rng.randf_range(8.0, 34.0), rng.randf_range(12.0, 40.0))
+		# bats: a group of 5-20 hunting low over the road, through the torchlight (a
+		# black bat against the night sky can't be seen)...
+		if rng.randf() < 2.0 / 30.0 * dusk:
+			var c := p + rt * rng.randf_range(-12.0, 12.0)
+			for _j in rng.randi_range(5, 20):
+				add_bat.call(c, rng.randf_range(4.0, 14.0), rng.randf_range(3.0, 9.0))
+		# ...and now and then a big flock over the trees by the road
+		if rng.randf() < 2.0 / 300.0 * dusk:
+			var c := p + rt * rng.randf_range(-25.0, 25.0)
+			for _j in rng.randi_range(30, 50):
+				add_bat.call(c, rng.randf_range(10.0, 30.0), rng.randf_range(6.0, 16.0))
 	if not fires.is_empty():
 		tile["fires"] = fires
 	if not bats.is_empty():

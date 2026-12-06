@@ -167,8 +167,11 @@ around the rider is generated as they ride and dropped behind them. The same
   pairs every 40 m of road (`TransTorches` meshes and flame shader, placed in the
   tile's scatter); each tile hands its flames over and a pool of 12 omni lights (2
   with shadows) follows the nearest, flickering, so the cost doesn't grow with the
-  torches. Bats: a group of 2-7 low over the road every ~14 m and a flock of 18-37
-  wheeling higher every ~200 m, one MultiMesh per tile flown by `bat.gdshader`.
+  torches. Bats are life size (25-45 cm across): a group of 5-20 hunting low over
+  the road every ~30 m and a flock of 30-50 over the trees every ~300 m, one
+  MultiMesh per tile flown by `bat_hunt.gdshader` (from the giant-world branch's
+  Transylvania: fast loops and figures of eight round a drifting point, banked into
+  the turns, a flutter on top).
 - **`EndlessWeather`**: stretches of 3-7 km, each fair, cloudy, drizzle, mist or
   (alpine) snow, picked by biome and blended over 600 m. `EndlessSky` lays it over the
   biome's look: an overcast sky (`overcast` in `journey_sky.gdshader`, which also hides
