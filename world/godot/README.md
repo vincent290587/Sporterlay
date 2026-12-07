@@ -11,7 +11,7 @@ seed when a world loads, so there are no art assets in the repo.
 | Endless | `endless` | A road that never ends, through valley, autumn, dusk forest and canyon in turn, built around you as you ride; castles and arches now and then | instant |
 | Giant | `giant` | A flooded giant world (15 km loop): islands and a mountain skirt, a wooden boardwalk over water, and trees at 10x normal size | ~3 s |
 | Transylvania | `transylvania` | Late dusk in the Carpathians (6.9 km loop): misty hollows, dark spruce and dead trees, a torch-lit 120 m climb to a vampire's castle you ride through | ~4 s |
-| Painted Fields | `painted` | A wide field in warm hazy light (4.2 km loop), ringed by terraced cliffs: a hand-painted-looking ground, chunky low-poly rocks in flat colour bands, swaying grass tufts | ~4 s |
+| Painted Fields | `painted` | A wide field in warm hazy light (4.2 km loop), ringed by terraced cliffs: a hand-painted-looking ground, chunky low-poly rocks in flat colour bands, dense wind-blown blade grass (after GodotGrass, MIT) | ~3 s |
 
 F2 switches to the next world while riding. A third world, `gallery`, is a test bench:
 every tree model at each level of detail on flat ground (use with `--cam=`).
@@ -265,9 +265,14 @@ games, made entirely from our own code (no textures or models from any game).
   Flat colour bands follow the model, faces that look up get a grass cap. Placed as loose
   clusters, groups by the road, outcrops on the cliff and shelf faces, and big slabs and
   spires in the field.
-- **Grass** (`tuft_mesh`, `painted_tuft.gdshader`): broad-bladed tufts in three flat
-  tones from root to tip, small ones everywhere and big lush ones in patches, swaying in
-  gusts; a few TreeGen broadleaf groves.
+- **Grass** (`PaintedBlades`, `painted_blades.gdshader`): adapted from
+  [GodotGrass](https://github.com/2Retr0/GodotGrass) by Ethan Truong (MIT; licence and
+  what was taken in `third_party/godot_grass/`). A 100 m square of 5 m MultiMesh tiles
+  follows the camera a tile at a time, denser in the middle; each blade gets its height,
+  clumping, bend and noise-driven wind in the shader, sits on the land through a baked
+  map (height, road distance, slope) and takes the ground's colour. No blades on the road
+  or rock faces; beyond the square the painted ground takes over. Plus a few TreeGen
+  broadleaf groves.
 - **Light**: low warm sun, warm ambient, thick warm haze with aerial perspective.
 
 ## How it connects to Sporterlay

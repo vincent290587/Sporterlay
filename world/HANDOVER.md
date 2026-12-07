@@ -26,7 +26,7 @@ The Godot 4.7 project is in `world/godot`. The earlier Unreal 5 version is in
 | Endless | `endless` | An endless streamed road through valley, autumn, dusk forest and canyon |
 | Giant | `giant` | Flooded giant world: islands, a boardwalk over water, trees at 10x normal size |
 | Transylvania | `transylvania` | Late dusk in the Carpathians: misty hollows, a torch-lit climb to a castle |
-| Painted Fields | `painted` | Warm hazy field ringed by terraced cliffs: painted ground, chunky banded rocks, swaying tufts |
+| Painted Fields | `painted` | Warm hazy field ringed by terraced cliffs: painted ground, chunky banded rocks, wind-blown blade grass (GodotGrass, MIT) |
 | Gallery | `gallery` | Test bench: every tree, grass and flower model side by side |
 
 Riverlands, roughly in the order it's generated:

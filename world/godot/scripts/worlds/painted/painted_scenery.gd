@@ -1,18 +1,14 @@
 class_name PaintedScenery
 extends RefCounted
-## Puts Painted Fields together: the painted ground, the road, grass tufts, chunky rocks
-## and a few round trees. The rock and tuft models are made here.
+## Puts Painted Fields together: the painted ground, the road, blade grass around the
+## camera (PaintedBlades), chunky rocks and a few round trees. The rock models are made here.
 
 const GROUND := preload("res://shaders/painted_ground.gdshader")
 const ROCK := preload("res://shaders/painted_rock.gdshader")
-const TUFT := preload("res://shaders/painted_tuft.gdshader")
 
 const ROAD_PALETTE := [Color(0.58, 0.49, 0.37), Color(0.68, 0.58, 0.44), Color(0.72, 0.63, 0.49)]
 
-const TUFTS_PER_SAMPLE := 150     # tufts per 2 m of road, both sides
-const TUFT_REACH := 170.0         # m from the road
-const TUFT_CHUNK := 32.0
-const TUFT_VISIBLE := 170.0
+const PEBBLE_CHUNK := 64.0
 const ROCK_CHUNK := 120.0
 const ROCK_VISIBLE := 1600.0
 const PEBBLE_VISIBLE := 420.0
@@ -30,15 +26,13 @@ const ROCK_SHAPES := {
 
 
 static func build(parent: Node3D, terrain: PaintedTerrain, route: Route, seed: int) -> void:
-	for c in [["trees", 1.0], ["grass", 0.9], ["boulders", 0.7]]:
+	for c in [["trees", 1.0], ["boulders", 0.7]]:
 		Lod.category(c[0], c[1])
 	var ground := ShaderMaterial.new()
 	ground.shader = GROUND
 	_mesh(parent, terrain.build_mesh(), ground, true)
 	_mesh(parent, Roads.ribbon(route, PackedByteArray(), ROAD_PALETTE), ground, false)   # painted the same way
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
-	_tufts(parent, terrain, route, rng)
+	parent.add_child(PaintedBlades.new(terrain))
 	var rock_rng := RandomNumberGenerator.new()   # own generators: one part's changes don't move the others
 	rock_rng.seed = seed + 2
 	_rocks(parent, terrain, route, rock_rng)
@@ -79,73 +73,6 @@ static func rock_mesh(rng: RandomNumberGenerator, shape: int) -> ArrayMesh:
 	return b.faceted().commit()
 
 
-## A tuft of broad blades leaning outwards. UV.y runs from root (0) to tip (1); UV2.x is
-## how much it sways.
-static func tuft_mesh(rng: RandomNumberGenerator, blades: int, height: Vector2, width: Vector2, spread: float, sway: float) -> ArrayMesh:
-	var b := MeshBuilder.new()
-	for i in blades:
-		var a := TAU * i / blades + rng.randf_range(-0.35, 0.35)
-		var dir := Vector3(cos(a), 0.0, sin(a))
-		var side := Vector3(-dir.z, 0.0, dir.x).rotated(dir, rng.randf_range(-0.3, 0.3))
-		var h := rng.randf_range(height.x, height.y)
-		var w := rng.randf_range(width.x, width.y)
-		var lean := rng.randf_range(0.25, 0.65)
-		var root := dir * rng.randf_range(0.0, spread)
-		var mid := root + dir * lean * h * 0.3 + Vector3.UP * h * 0.55
-		var tip := root + dir * lean * h + Vector3.UP * h
-		var bl := b.add(root - side * w * 0.5, Vector3.UP, Color.WHITE, Vector2(0.0, 0.0))
-		var br := b.add(root + side * w * 0.5, Vector3.UP, Color.WHITE, Vector2(1.0, 0.0))
-		var ml := b.add(mid - side * w * 0.38, Vector3.UP, Color.WHITE, Vector2(0.0, 0.55))
-		var mr := b.add(mid + side * w * 0.38, Vector3.UP, Color.WHITE, Vector2(1.0, 0.55))
-		var t := b.add(tip, Vector3.UP, Color.WHITE, Vector2(0.5, 1.0))
-		b.tri_raw(bl, br, mr)
-		b.tri_raw(bl, mr, ml)
-		b.tri_raw(ml, mr, t)
-	for _v in b.verts.size():
-		b.uv2s.append(Vector2(sway, 0.0))
-	return b.commit()
-
-
-## Tufts along the road, densest at its edges: small ones everywhere, big lush ones in
-## patches, none on rock faces.
-static func _tufts(parent: Node3D, terrain: PaintedTerrain, route: Route, rng: RandomNumberGenerator) -> void:
-	var small := Instancer.new(TUFT_CHUNK)
-	var big := Instancer.new(TUFT_CHUNK)
-	var patches := FastNoiseLite.new()
-	patches.seed = 91
-	patches.frequency = 0.035
-	patches.fractal_octaves = 2
-	var hw := Route.HALF_WIDTH
-	for m in route.count():
-		var p := route.points[m]
-		var t := route.tangent_index(m)
-		var right := Vector3(-t.z, 0.0, t.x)
-		for _k in TUFTS_PER_SAMPLE:
-			var u := rng.randf_range(-1.0, 1.0)
-			var side := hw + 0.5 + u * u * TUFT_REACH
-			var pos := p + t * rng.randf_range(-1.0, 1.0) + right * side * signf(u)
-			var rd := terrain.road_distance_at(pos.x, pos.z)
-			if rd < hw + 0.5:
-				continue
-			var ny := terrain.normal_at(pos.x, pos.z).y
-			if ny < 0.8:
-				continue
-			pos.y = terrain.height_at(pos.x, pos.z)
-			var col := terrain.color_at(pos.x, pos.z, pos.y, ny, 1e9)   # green by the road too
-			var lush := smoothstep(0.05, 0.35, patches.get_noise_2d(pos.x, pos.z)) * smoothstep(hw + 1.5, hw + 4.0, rd)
-			if rng.randf() < lush * 0.45:
-				big.put(pos, rng.randf() * TAU, rng.randf_range(0.85, 1.3), rng.randf_range(0.8, 1.2), col)
-			else:
-				small.put(pos, rng.randf() * TAU, rng.randf_range(0.8, 1.3), rng.randf_range(0.7, 1.2), col)
-	var mat := ShaderMaterial.new()
-	mat.shader = TUFT
-	var n_small := small.build(parent, tuft_mesh(rng, 8, Vector2(0.2, 0.4), Vector2(0.07, 0.11), 0.07, 1.0), mat, TUFT_VISIBLE, false, 0.0, "grass")
-	var n_big := big.build(parent, tuft_mesh(rng, 11, Vector2(0.5, 0.95), Vector2(0.1, 0.16), 0.18, 0.8), mat, TUFT_VISIBLE, false, 0.0, "grass")
-	print("tufts: small %d, big %d" % [n_small, n_big])
-	Lod.add_param("grass", mat, "fade_start", 110.0)
-	Lod.add_param("grass", mat, "fade_end", 160.0)
-
-
 class RockSet:
 	var meshes: Array[ArrayMesh] = []
 	var near: Array[Instancer] = []   # pebbles and small rocks, drawn closer
@@ -154,7 +81,7 @@ class RockSet:
 	func _init(rng: RandomNumberGenerator, shape: int) -> void:
 		for _v in (ROCK_SHAPES[shape] as Dictionary).variants:
 			meshes.append(PaintedScenery.rock_mesh(rng, shape))
-			near.append(Instancer.new(TUFT_CHUNK * 2.0))
+			near.append(Instancer.new(PEBBLE_CHUNK))
 			far.append(Instancer.new(ROCK_CHUNK))
 
 	## A rock of size `s` m, tilted a little, sunk a little into the ground.

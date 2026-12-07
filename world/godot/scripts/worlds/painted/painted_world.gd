@@ -2,7 +2,7 @@ class_name PaintedWorld
 extends RefCounted
 ## Painted Fields: a wide open field in warm hazy light, ringed by terraced cliffs, with
 ## rocky shelves rising out of the grass. The look is the point: a soft hand-painted
-## ground, chunky low-poly rocks in flat colour bands, and swaying tufts of grass. Every
+## ground, chunky low-poly rocks in flat colour bands, and swaying blade grass. Every
 ## texture, mesh and colour here is generated in code (no outside art).
 
 const TITLE := "Painted Fields"
