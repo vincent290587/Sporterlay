@@ -265,16 +265,22 @@ games, made entirely from our own code (no textures or models from any game).
   Flat colour bands follow the model, faces that look up get a grass cap. Placed as loose
   clusters, groups by the road, outcrops on the cliff and shelf faces, and big slabs and
   spires in the field.
-- **Grass** (`PaintedBlades`, `painted_blades.gdshader`): adapted from
+- **Grass** (`PaintedBlades`, `painted_blades.gdshader`): follows *Procedural Grass in
+  Ghost of Tsushima* (Eric Wohllaib, GDC 2021) on top of
   [GodotGrass](https://github.com/2Retr0/GodotGrass) by Ethan Truong (MIT; licence and
-  what was taken in `third_party/godot_grass/`). A 100 m square of 5 m MultiMesh tiles
-  follows the camera a tile at a time, denser in the middle; each instance is a tuft of
-  three blades fanned out in different directions (so the ground doesn't show between
-  them), and each blade gets its height,
-  clumping, bend and noise-driven wind in the shader, sits on the land through a baked
-  map (height, road distance, slope) and takes the ground's colour. No blades on the road
-  or rock faces; beyond the square the painted ground takes over. Plus a few TreeGen
-  broadleaf groves.
+  what was taken in `third_party/godot_grass/`). A 100 m disc of 5 m MultiMesh tiles
+  follows the camera a tile at a time. Each instance is a tuft of three blades fanned out
+  in different directions. Each blade is a cubic Bézier curve built in the shader from
+  height, tilt and bend (15 vertices near, 7 past 35 m). Voronoi clumps share height,
+  tilt, facing away from their centre, a pull towards it and a tint. Scrolling noise wind
+  turns blades and leans the tip control point, with a sine bob. The area density falls
+  smoothly as (12 m / d)^1.6: tiles take the lowest density level that holds it, each
+  blade keeps or drops itself by its hash, and kept blades widen to keep the cover; at the
+  edge they drop out one by one. Far away the normals turn to the ground's and the shine
+  fades. The ground where grass grows is shaded the colour the grass has from afar
+  (`terrain_map` on the ground material), so the field has no visible edge. Blades sit on
+  a baked map (height, road distance, slope) and keep off the road and rock faces. Plus a
+  few TreeGen broadleaf groves.
 - **Light**: low warm sun, warm ambient, thick warm haze with aerial perspective.
 
 ## How it connects to Sporterlay
