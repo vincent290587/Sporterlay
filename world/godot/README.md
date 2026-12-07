@@ -281,7 +281,8 @@ games, made entirely from our own code (no textures or models from any game).
   ground's and the shine fades. The ground where grass grows is shaded the colour the grass has from afar
   (`terrain_map` on the ground material), so the field has no visible edge. Blades sit on
   a baked map (height, road distance, slope) and keep off the road and rock faces. Plus a
-  few TreeGen broadleaf groves.
+  few TreeGen broadleaf groves. To put this grass in another world, follow
+  [`docs/grass-recipe.md`](docs/grass-recipe.md).
 - **Light**: low warm sun, warm ambient, thick warm haze with aerial perspective.
 
 ## How it connects to Sporterlay

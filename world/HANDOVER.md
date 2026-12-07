@@ -129,6 +129,7 @@ All go after `--` on the command line:
 | `world/godot/README.md` | How to run, the options, the layout, the third-party models |
 | `world/godot/docs/riverlands-generation.md` | Every generation step, parameters, tuning guide, known limitations |
 | `world/godot/docs/level-of-detail.md` | The detail manager and the per-tree dissolve |
+| `world/godot/docs/grass-recipe.md` | The Painted Fields grass, and how to reuse it in any world |
 | `CLAUDE.md` | The virtual-world paragraph, for Claude Code sessions |
 
 The Far Cry 5 slides and transcript are in `world/` on the dev box only, ignored by
