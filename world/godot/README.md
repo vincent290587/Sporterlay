@@ -268,7 +268,9 @@ games, made entirely from our own code (no textures or models from any game).
 - **Grass** (`PaintedBlades`, `painted_blades.gdshader`): adapted from
   [GodotGrass](https://github.com/2Retr0/GodotGrass) by Ethan Truong (MIT; licence and
   what was taken in `third_party/godot_grass/`). A 100 m square of 5 m MultiMesh tiles
-  follows the camera a tile at a time, denser in the middle; each blade gets its height,
+  follows the camera a tile at a time, denser in the middle; each instance is a tuft of
+  three blades fanned out in different directions (so the ground doesn't show between
+  them), and each blade gets its height,
   clumping, bend and noise-driven wind in the shader, sits on the land through a baked
   map (height, road distance, slope) and takes the ground's colour. No blades on the road
   or rock faces; beyond the square the painted ground takes over. Plus a few TreeGen

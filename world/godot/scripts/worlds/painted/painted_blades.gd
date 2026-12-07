@@ -9,7 +9,8 @@ extends Node3D
 const SHADER := preload("res://shaders/painted_blades.gdshader")
 const TILE := 5.0
 const RADIUS := 100.0
-const BLADES_PER_M := 10.0     # per row at density 1 (GodotGrass)
+const BLADES_PER_M := 10.0     # tufts per row at density 1 (GodotGrass: blades)
+const TUFT_BLADES := 3
 ## GodotGrass's LOD rings: [up to m from the middle, density, fine blade]
 const RINGS := [[12.0, 1.0, true], [40.0, 0.5, true], [70.0, 0.25, false], [RADIUS + TILE, 0.1, false]]
 
@@ -108,27 +109,35 @@ static func _noise_texture(kind: FastNoiseLite.NoiseType, freq: float, size: int
 	return tex
 
 
-## GodotGrass's blades (0.1 m wide, 0.75 m tall): the fine one tapers in five steps, the
-## coarse one is a single triangle. UV.y is 1 at the root and 0 at the tip.
+## A tuft of TUFT_BLADES of GodotGrass's blades (0.1 m wide, 0.75 m tall), fanned out
+## in different directions so the ground doesn't show between them. The fine blade
+## tapers in five steps, the coarse one is a single triangle. Every blade is stored at the
+## origin; CUSTOM0 holds its (yaw, root x, root z, height scale), applied in the shader so
+## each blade still bends about its own axis. UV.y is 1 at the root and 0 at the tip.
 static func _blade(fine: bool) -> ArrayMesh:
 	var b := MeshBuilder.new()
-	if not fine:
-		b.add(Vector3(-0.05, 0.0, 0.0), Vector3.BACK, Color.WHITE, Vector2(0.0, 1.0))
-		b.add(Vector3(0.05, 0.0, 0.0), Vector3.BACK, Color.WHITE, Vector2(1.0, 1.0))
-		b.add(Vector3(0.0, 0.75, 0.0), Vector3.BACK, Color.WHITE, Vector2(0.5, 0.0))
-		b.tri_raw(0, 1, 2)
-		return b.commit()
-	var half := [0.05, 0.0475, 0.0425, 0.034167, 0.023333]
-	for s in 5:
-		var y := s * 0.15
-		b.add(Vector3(-half[s], y, 0.0), Vector3.BACK, Color.WHITE, Vector2(0.0, 1.0 - y / 0.75))
-		b.add(Vector3(half[s], y, 0.0), Vector3.BACK, Color.WHITE, Vector2(1.0, 1.0 - y / 0.75))
-	var tip := b.add(Vector3(0.0, 0.75, 0.0), Vector3.BACK, Color.WHITE, Vector2(0.5, 0.0))
-	for s in 4:
-		var a := s * 2
-		b.tri_raw(a, a + 1, a + 3)
-		b.tri_raw(a, a + 3, a + 2)
-	b.tri_raw(8, 9, tip)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77 if fine else 78
+	var half := [0.05, 0.0475, 0.0425, 0.034167, 0.023333] if fine else [0.05]
+	for k in TUFT_BLADES:
+		var yaw := TAU * k / TUFT_BLADES + rng.randf_range(-0.5, 0.5)
+		var r := rng.randf_range(0.0, 0.06)
+		var a := rng.randf() * TAU
+		var blade := [yaw, cos(a) * r, sin(a) * r, rng.randf_range(0.7, 1.15)]
+		var first := b.verts.size()
+		for s in half.size():
+			var y := s * 0.15
+			b.add(Vector3(-half[s], y, 0.0), Vector3.BACK, Color.WHITE, Vector2(0.0, 1.0 - y / 0.75))
+			b.add(Vector3(half[s], y, 0.0), Vector3.BACK, Color.WHITE, Vector2(1.0, 1.0 - y / 0.75))
+		var tip := b.add(Vector3(0.0, 0.75, 0.0), Vector3.BACK, Color.WHITE, Vector2(0.5, 0.0))
+		for s in half.size() - 1:
+			var i := first + s * 2
+			b.tri_raw(i, i + 1, i + 3)
+			b.tri_raw(i, i + 3, i + 2)
+		var last := first + (half.size() - 1) * 2
+		b.tri_raw(last, last + 1, tip)
+		for _v in tip - first + 1:
+			b.custom.append_array(PackedFloat32Array(blade))
 	return b.commit()
 
 

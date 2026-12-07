@@ -15,7 +15,7 @@ uniform float road_clear = 3.1;            // no blades closer to the road centr
 uniform float fade_start = 80.0;
 uniform float fade_end = 110.0;
 
-uniform float clumping_factor : hint_range(0.0, 1.0) = 0.5;
+uniform float clumping_factor : hint_range(0.0, 1.0) = 0.3;
 uniform sampler2D clump_noise;
 uniform float wind_speed : hint_range(0.0, 5.0) = 1.0;
 uniform sampler2D wind_noise;
@@ -71,15 +71,17 @@ void vertex() {
 	ground_col = texture(color_map, map_uv(root.xz)).rgb;
 
 	float height_factor = 1.0 - UV.y;
-	float hash0 = hash12(root.xz);
-	float hash1 = hash12(-root.zx);
+	// CUSTOM0: this blade's place in its tuft (yaw, root x, root z, height scale)
+	vec2 blade_root = (rotate_y(hash12(root.zx * 1.7) * TAU) * vec3(CUSTOM0.y, 0.0, CUSTOM0.z)).xz;
+	float hash0 = hash12(root.xz + blade_root);
+	float hash1 = hash12(-root.zx - blade_root);
 	float clump0 = texture(clump_noise, root.zx * 0.075).x;
 	float clump1 = texture(clump_noise, root.xz * 0.5).x;
 	float clump2 = texture(clump_noise, -root.zx * 0.035).x;
 
 	vec3 camera_offset = vec3(root.x, land.r, root.z) - CAMERA_POSITION_WORLD;   // the tile sits at its centre's height
 	float camera_distance = length(camera_offset);
-	float height_offset = mix(0.4, 2.0, mix(hash0, clump0, 0.8)) * blade_height;
+	float height_offset = mix(0.4, 2.0, mix(hash0, clump0, 0.8)) * blade_height * CUSTOM0.w;
 	// shorter on the verge, none on the road or the rock faces, and sinking away at the
 	// edge of the field
 	height_offset *= smoothstep(road_clear, road_clear + 2.5, land.g) * 0.75 + 0.25;
@@ -96,7 +98,9 @@ void vertex() {
 	float wind_strength = mix(0.25, 1.0, texture(wind_noise, root.xz * 0.025 / wind_speed + TIME * 0.05).x);
 	wind_strength *= wind_strength;
 	wind_strength *= mix(0.6, 0.7, hash1) * wind_speed;
-	mat3 grass_rotate = rotate_y(mix(turn_angle_base, wind_direction, wind_strength));
+	// each blade of the tuft keeps its own direction, a little less in strong wind
+	float tuft_yaw = CUSTOM0.x + hash12(root.zx * 1.7) * TAU;
+	mat3 grass_rotate = rotate_y(mix(turn_angle_base, wind_direction, wind_strength) + tuft_yaw * (1.0 - wind_strength * 0.4));
 
 	float bend_angle_base = mix(0.12, 0.25, hash1 + height_offset * 0.1) * PI * height_factor;
 	float wind_strength_turbulence = mix(0.25, 1.0, texture(wind_noise, root.xz * 0.025 / wind_speed + (TIME + height_factor * height_factor * 0.25) * 0.05).x);
@@ -117,6 +121,7 @@ void vertex() {
 	vertex_view.x += thicken_factor * thicken_direction;
 	VERTEX = (modelview_inverse(MODELVIEW_MATRIX) * vec4(vertex_view, 1.0)).xyz;
 
+	VERTEX.xz += blade_root;
 	VERTEX.y += land.r - root.y - 0.03;
 }
 
