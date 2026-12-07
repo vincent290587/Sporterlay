@@ -268,16 +268,17 @@ games, made entirely from our own code (no textures or models from any game).
 - **Grass** (`PaintedBlades`, `painted_blades.gdshader`): follows *Procedural Grass in
   Ghost of Tsushima* (Eric Wohllaib, GDC 2021) on top of
   [GodotGrass](https://github.com/2Retr0/GodotGrass) by Ethan Truong (MIT; licence and
-  what was taken in `third_party/godot_grass/`). A 100 m disc of 5 m MultiMesh tiles
-  follows the camera a tile at a time. Each instance is a tuft of three blades fanned out
-  in different directions. Each blade is a cubic Bézier curve built in the shader from
+  what was taken in `third_party/godot_grass/`). Two grids of MultiMesh tiles follow the
+  camera a tile at a time: 5 m tiles out to 47 m, 20 m tiles out to 250 m (fewer draw
+  calls). Near, each instance is a tuft of three blades fanned out in different
+  directions; past 35 m it is one coarse blade, widened. Each blade is a cubic Bézier curve built in the shader from
   height, tilt and bend (15 vertices near, 7 past 35 m). Voronoi clumps share height,
   tilt, facing away from their centre, a pull towards it and a tint. Scrolling noise wind
   turns blades and leans the tip control point, with a sine bob. The area density falls
-  smoothly as (12 m / d)^1.6: tiles take the lowest density level that holds it, each
+  smoothly as (15 m / d)^1.3: tiles take the lowest density level that holds it, each
   blade keeps or drops itself by its hash, and kept blades widen to keep the cover; at the
-  edge they drop out one by one. Far away the normals turn to the ground's and the shine
-  fades. The ground where grass grows is shaded the colour the grass has from afar
+  edge (215-250 m) they drop out one by one. Far away the normals turn towards the
+  ground's and the shine fades. The ground where grass grows is shaded the colour the grass has from afar
   (`terrain_map` on the ground material), so the field has no visible edge. Blades sit on
   a baked map (height, road distance, slope) and keep off the road and rock faces. Plus a
   few TreeGen broadleaf groves.

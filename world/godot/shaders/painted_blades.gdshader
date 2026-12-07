@@ -22,11 +22,11 @@ uniform sampler2D color_map : source_color, filter_linear, repeat_disable;
 uniform vec2 map_origin = vec2(-1200.0);   // world xz of the first texel's centre
 uniform float map_step = 5.0;              // m per texel
 uniform float road_clear = 3.1;            // no blades closer to the road centre than this
-uniform float fade_start = 75.0;
-uniform float fade_end = 100.0;
-uniform float full_density_to = 12.0;      // m: every blade drawn up to here
-uniform float density_fall = 1.6;          // then the area density falls as (full / d) ^ this
-uniform float max_widen = 5.0;
+uniform float fade_start = 215.0;
+uniform float fade_end = 250.0;
+uniform float full_density_to = 15.0;      // m: every tuft drawn up to here
+uniform float density_fall = 1.3;          // then the area density falls as (full / d) ^ this
+uniform float max_widen = 9.0;
 
 uniform sampler2D wind_noise;
 uniform float wind_speed : hint_range(0.0, 5.0) = 1.0;
@@ -34,7 +34,10 @@ uniform float clump_size = 1.6;            // m between clump centres
 uniform float blade_height = 1.0;
 uniform vec3 subsurface_scattering_color : source_color = vec3(1.0, 0.75, 0.1);
 
-instance uniform float tile_density = 1.0;   // blades per area in this tile, 1 = the finest ring
+instance uniform float tile_density = 1.0;   // tufts per area in this tile, 1 = the finest level
+instance uniform float tuft_blades = 3.0;    // blades per tuft in this tile
+instance uniform float keep_from = 0.0;      // this tile draws blades from here...
+instance uniform float keep_to = 1e9;        // ...to here (m from the camera)
 
 varying vec3 blade_col;
 varying float near_k;
@@ -118,13 +121,13 @@ void vertex() {
 	blade_col *= vec3(1.0 + 0.1 * hc, 1.0 + 0.04 * hc, 1.0 - 0.12 * hc) * (1.0 + (hash1 - 0.5) * 0.12);
 
 	float dist = distance(vec3(rb.x, land.r, rb.y), CAMERA_POSITION_WORLD);
-	near_k = exp(-dist * 0.03);
+	near_k = exp(-dist * 0.008);
 
 	// level of detail: smooth area density, each blade keeps itself by its hash
 	float want = min(1.0, pow(full_density_to / max(dist, 0.1), density_fall));
 	float keep_p = want / tile_density * (1.0 - smoothstep(fade_start, fade_end, dist));
-	bool keep = hash2 < keep_p && land.g > road_clear && land.b > 0.76 + hash0 * 0.04;
-	float widen = clamp(inversesqrt(max(want, 1e-4)), 1.0, max_widen);
+	bool keep = hash2 < keep_p && dist >= keep_from && dist < keep_to && land.g > road_clear && land.b > 0.76 + hash0 * 0.04;
+	float widen = clamp(inversesqrt(max(want, 1e-4)) * 3.0 / tuft_blades, 1.0, max_widen);   // keep the cover
 
 	// shape: height, tilt, bend per clump and per blade
 	float verge = smoothstep(road_clear, road_clear + 2.5, land.g) * 0.7 + 0.3;
@@ -193,7 +196,7 @@ void fragment() {
 	float t = 1.0 - UV.y;
 	ALBEDO = mix(base_color, tip_color, ease_in_quartic(t));
 	ALBEDO *= mix(0.25, 1.0, t * t);   // ambient occlusion low in the grass
-	ALBEDO = mix(g * 0.78, ALBEDO, near_k);   // far off: the colour the ground matches
+	ALBEDO = mix(g * 0.78, ALBEDO, 0.35 + 0.65 * near_k);   // far off: towards the colour the ground matches
 	ROUGHNESS = mix(1.0, 0.5, t);
 	SPECULAR = 0.25 * near_k;
 }

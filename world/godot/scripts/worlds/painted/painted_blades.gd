@@ -1,29 +1,51 @@
 class_name PaintedBlades
 extends Node3D
 ## Grass around the camera, following Ghost of Tsushima's procedural grass (GDC 2021) on
-## top of GodotGrass by Ethan Truong (MIT, see third_party/godot_grass): a disc of
-## TILE-sized MultiMesh tiles that moves with the camera a whole tile at a time. Tiles hold
-## fewer tufts further out and coarse blades past FINE_TO; the shader
+## top of GodotGrass by Ethan Truong (MIT, see third_party/godot_grass): two grids of
+## MultiMesh tiles (NEAR_TILE and FAR_TILE) that move with the camera a whole tile at a
+## time. Tiles hold fewer tufts further out and single coarse blades past FINE_TO; the shader
 ## (painted_blades.gdshader) builds each blade, drops blades down to a smooth density
 ## curve, and puts them on the terrain from a baked map, so the tiles can move freely.
 
 const SHADER := preload("res://shaders/painted_blades.gdshader")
-const TILE := 5.0
-const RADIUS := 100.0
 const BLADES_PER_M := 10.0     # tufts per row at density 1 (GodotGrass: blades)
-const TUFT_BLADES := 3
-const FULL_DENSITY_TO := 12.0   # m: every tuft drawn up to here, then the area density falls
-const DENSITY_FALL := 1.6       # as (FULL_DENSITY_TO / d) ^ DENSITY_FALL
-const FINE_TO := 35.0           # m: fine blades up to here, coarse beyond
+const TUFT_BLADES := 3          # blades per tuft near; far tufts are one wider blade
+const FULL_DENSITY_TO := 15.0   # m: every tuft drawn up to here, then the area density falls
+const DENSITY_FALL := 1.3       # as (FULL_DENSITY_TO / d) ^ DENSITY_FALL
+const FINE_TO := 35.0           # m: fine 3-blade tufts up to here, single coarse blades beyond
+const RADIUS := 250.0           # grass ends here (fading over the last FADE m)
+const FADE := 35.0
+## Two grids that follow the camera: small tiles near, big ones far (fewer draw calls).
+## The near grid draws blades closer than SPLIT to the camera, the far grid the rest.
+const NEAR_TILE := 5.0
+const FAR_TILE := 20.0
+const SPLIT := 47.0
 ## Tile densities (tufts per row, relative): each tile takes the lowest that still holds
 ## what its nearest point wants, and the shader drops blades down to the smooth curve.
-const LEVELS := [1.0, 0.7, 0.5, 0.35, 0.25, 0.18]
+const LEVELS := [1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.13]
 
 var terrain: PaintedTerrain
 var material := ShaderMaterial.new()
-var tiles: Array[MultiMeshInstance3D] = []
-var offsets: Array[Vector3] = []
-var _tile_id := Vector2i(1 << 30, 0)
+var grids: Array[Grid] = []
+
+
+## Tiles of one size that move with the camera a whole tile at a time.
+class Grid:
+	var size := 5.0
+	var tiles: Array[MultiMeshInstance3D] = []
+	var offsets: Array[Vector3] = []
+	var id := Vector2i(1 << 30, 0)
+
+	func follow(p: Vector3, terrain: PaintedTerrain) -> void:
+		var now := Vector2i(floori(p.x / size), floori(p.z / size))
+		if now == id:
+			return
+		id = now
+		var centre := Vector3(id.x * size, 0.0, id.y * size)
+		for k in tiles.size():
+			var q := centre + offsets[k]
+			q.y = terrain.height_at(q.x, q.z)
+			tiles[k].position = q
 
 
 ## `ground`: the ground's material, told where the grass grows so it can match it.
@@ -37,49 +59,56 @@ func _init(land: PaintedTerrain, ground: ShaderMaterial) -> void:
 	material.set_shader_parameter("wind_noise", _noise_texture(FastNoiseLite.TYPE_PERLIN, 0.0275, 512, true))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
+	var meshes := {}
+	# near tiles cover the split plus the grid's snap; far tiles skip what the near grid draws
+	grids.append(_grid(rng, meshes, NEAR_TILE, 0.0, SPLIT + NEAR_TILE * 1.5, 0.0, SPLIT))
+	grids.append(_grid(rng, meshes, FAR_TILE, SPLIT - FAR_TILE * 1.5, RADIUS + FAR_TILE, SPLIT, 1e9))
+
+
+## A grid of `size` m tiles whose centres lie from `inner` to `outer` m from its middle,
+## drawing blades from `keep_from` to `keep_to` m from the camera.
+func _grid(rng: RandomNumberGenerator, meshes: Dictionary, size: float, inner: float, outer: float,
+		keep_from: float, keep_to: float) -> Grid:
+	var grid := Grid.new()
+	grid.size = size
 	var fine := _blade(true)
 	var coarse := _blade(false)
-	var meshes := {}   # [level, fine] -> MultiMesh
-	var r := int(RADIUS / TILE)
+	var r := int(ceil(outer / size))
 	for i in range(-r, r):
 		for j in range(-r, r):
-			var off := Vector3((i + 0.5) * TILE, 0.0, (j + 0.5) * TILE)
+			var off := Vector3((i + 0.5) * size, 0.0, (j + 0.5) * size)
 			var d := off.length()
-			if d > RADIUS:
+			if d > outer or d + size * 0.7072 < inner:
 				continue
-			var near := maxf(d - TILE * 0.7072, 0.0)
+			var near := maxf(d - size * 0.7072 - size * 0.7072, 0.0)   # tile corner, and the camera's snap
 			var want := minf(1.0, pow(FULL_DENSITY_TO / maxf(near, 0.1), DENSITY_FALL))
 			var level := 0
 			while level + 1 < LEVELS.size() and pow(LEVELS[level + 1], 2.0) >= want:
 				level += 1
 			var is_fine := near < FINE_TO
-			var key := Vector2i(level, 1 if is_fine else 0)
+			var key := Vector3i(level, 1 if is_fine else 0, int(size))
 			if not meshes.has(key):
-				meshes[key] = _multimesh(rng, LEVELS[level], fine if is_fine else coarse)
+				meshes[key] = _multimesh(rng, size, LEVELS[level], fine if is_fine else coarse)
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = meshes[key]
 			mi.set_instance_shader_parameter("tile_density", pow(LEVELS[level], 2.0))
+			mi.set_instance_shader_parameter("tuft_blades", float(TUFT_BLADES if is_fine else 1))
+			mi.set_instance_shader_parameter("keep_from", keep_from)
+			mi.set_instance_shader_parameter("keep_to", keep_to)
 			mi.material_override = material
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
-			tiles.append(mi)
-			offsets.append(off)
+			grid.tiles.append(mi)
+			grid.offsets.append(off)
+	return grid
 
 
 func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var p := cam.global_position
-	var id := Vector2i(floori(p.x / TILE), floori(p.z / TILE))
-	if id == _tile_id:
-		return
-	_tile_id = id
-	var centre := Vector3(id.x * TILE, 0.0, id.y * TILE)
-	for k in tiles.size():
-		var q := centre + offsets[k]
-		q.y = terrain.height_at(q.x, q.z)
-		tiles[k].position = q
+	for grid in grids:
+		grid.follow(cam.global_position, terrain)
 
 
 ## The terrain as two textures: (height, road distance, normal y) and the ground colour.
@@ -101,8 +130,8 @@ func _bake_maps() -> void:
 	material.set_shader_parameter("map_origin", Vector2(-ValleyTerrain.HALF, -ValleyTerrain.HALF))
 	material.set_shader_parameter("map_step", ValleyTerrain.STEP)
 	material.set_shader_parameter("road_clear", Route.HALF_WIDTH + 0.5)
-	material.set_shader_parameter("fade_start", RADIUS - 25.0)
-	material.set_shader_parameter("fade_end", RADIUS - 2.0)
+	material.set_shader_parameter("fade_start", RADIUS - FADE)
+	material.set_shader_parameter("fade_end", RADIUS)
 	material.set_shader_parameter("full_density_to", FULL_DENSITY_TO)
 	material.set_shader_parameter("density_fall", DENSITY_FALL)
 
@@ -136,9 +165,9 @@ static func _blade(fine: bool) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77 if fine else 78
 	var rows := 7 if fine else 3
-	for k in TUFT_BLADES:
+	for k in (TUFT_BLADES if fine else 1):
 		var yaw := TAU * k / TUFT_BLADES + rng.randf_range(-0.5, 0.5)
-		var r := rng.randf_range(0.0, 0.06)
+		var r := rng.randf_range(0.0, 0.06) if fine else 0.0
 		var a := rng.randf() * TAU
 		var blade := [yaw, cos(a) * r, sin(a) * r, rng.randf_range(0.7, 1.15)]
 		var first := b.verts.size()
@@ -158,18 +187,18 @@ static func _blade(fine: bool) -> ArrayMesh:
 	return b.commit()
 
 
-## One tile's blades on a jittered grid, as GodotGrass lays them out.
-static func _multimesh(rng: RandomNumberGenerator, density: float, mesh: Mesh) -> MultiMesh:
-	var row := int(ceil(TILE * BLADES_PER_M * density))
+## One tile's tufts on a jittered grid, as GodotGrass lays them out.
+static func _multimesh(rng: RandomNumberGenerator, size: float, density: float, mesh: Mesh) -> MultiMesh:
+	var row := int(ceil(size * BLADES_PER_M * density))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
 	mm.instance_count = row * row
-	mm.custom_aabb = AABB(Vector3(-TILE, -20.0, -TILE), Vector3(TILE * 2.0, 40.0, TILE * 2.0))
-	var jitter := TILE / row * 0.45
+	mm.custom_aabb = AABB(Vector3(-size, -30.0, -size), Vector3(size * 2.0, 60.0, size * 2.0))
+	var jitter := size / row * 0.45
 	for i in row:
 		for j in row:
-			var pos := Vector3(i / float(row) - 0.5, 0.0, j / float(row) - 0.5) * TILE
+			var pos := Vector3(i / float(row) - 0.5, 0.0, j / float(row) - 0.5) * size
 			pos += Vector3(rng.randf_range(-jitter, jitter), 0.0, rng.randf_range(-jitter, jitter))
 			mm.set_instance_transform(i + j * row, Transform3D(Basis(), pos))
 	return mm
