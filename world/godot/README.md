@@ -11,6 +11,7 @@ seed when a world loads, so there are no art assets in the repo.
 | Endless | `endless` | A road that never ends, through valley, autumn, dusk forest and canyon in turn, built around you as you ride; castles and arches now and then | instant |
 | Giant | `giant` | A flooded giant world (15 km loop): islands and a mountain skirt, a wooden boardwalk over water, and trees at 10x normal size | ~3 s |
 | Transylvania | `transylvania` | Late dusk in the Carpathians (6.9 km loop): misty hollows, dark spruce and dead trees, a torch-lit 120 m climb to a vampire's castle you ride through | ~4 s |
+| Painted Fields | `painted` | A wide field in warm hazy light (4.2 km loop), ringed by terraced cliffs: a hand-painted-looking ground, chunky low-poly rocks in flat colour bands, swaying grass tufts | ~4 s |
 
 F2 switches to the next world while riding. A third world, `gallery`, is a test bench:
 every tree model at each level of detail on flat ground (use with `--cam=`).
@@ -245,6 +246,29 @@ and the trees are `TreeGen` models drawn at 10x normal size on the islands.
   Lily pads (notched discs, 0.6-1.6 m across, about 5 % with a white or pink
   flower) form dense, overlapping patches 4-25 m across in shallow water off the
   boardwalk, out to ~300 m.
+
+## Painted Fields
+
+A style study: grass and rocks with the feel of classic hand-painted 3D adventure
+games, made entirely from our own code (no textures or models from any game).
+`scripts/worlds/painted/`:
+
+- **Land** (`PaintedTerrain`, the valley's height field with its own `natural()`):
+  a gently rolling field, rocky shelves (knolls) rising out of it, and a ring of cliffs
+  beyond 950 m. Both are terraced (`terrace()`), so the land has flat grassy tops and
+  steep faces.
+- **Ground** (`painted_ground.gdshader`, also used for the road): broad blotches in three
+  soft tones from domain-warped noise, faint directional brush strokes, and on steep
+  faces rock in horizontal stone bands (`band_height`) with a light lip and a dark seam.
+- **Rocks** (`PaintedScenery.rock_mesh`, `painted_rock.gdshader`): a lumpy ellipsoid
+  planed off by random cuts, faceted; boulders, flat-topped slabs and upright spires.
+  Flat colour bands follow the model, faces that look up get a grass cap. Placed as loose
+  clusters, groups by the road, outcrops on the cliff and shelf faces, and big slabs and
+  spires in the field.
+- **Grass** (`tuft_mesh`, `painted_tuft.gdshader`): broad-bladed tufts in three flat
+  tones from root to tip, small ones everywhere and big lush ones in patches, swaying in
+  gusts; a few TreeGen broadleaf groves.
+- **Light**: low warm sun, warm ambient, thick warm haze with aerial perspective.
 
 ## How it connects to Sporterlay
 
