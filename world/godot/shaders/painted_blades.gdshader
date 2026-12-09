@@ -21,6 +21,9 @@ uniform sampler2D terrain_map : filter_linear, repeat_disable;   // R height, G 
 uniform sampler2D color_map : source_color, filter_linear, repeat_disable;
 uniform vec2 map_origin = vec2(-1200.0);   // world xz of the first texel's centre
 uniform float map_step = 5.0;              // m per texel
+uniform sampler2D road_map : filter_linear, repeat_disable;   // R distance to the road's centre line (fine)
+uniform vec2 road_origin = vec2(0.0);   // world xz of its first texel's centre
+uniform float road_step = 1.0;
 uniform float road_clear = 3.1;            // no blades closer to the road centre than this
 uniform float fade_start = 215.0;
 uniform float fade_end = 250.0;
@@ -66,6 +69,10 @@ mat4 modelview_inverse(mat4 modelview_matrix) {
 float ease_in_quartic(float x) {
 	float a = x * x;
 	return a * a;
+}
+
+float road_distance(vec2 xz) {
+	return texture(road_map, ((xz - road_origin) / road_step + 0.5) / vec2(textureSize(road_map, 0))).r;
 }
 
 vec2 map_uv(vec2 xz) {
@@ -116,6 +123,7 @@ void vertex() {
 	rb += to_c * mix(0.0, 0.15, hash12(vec2(cid, 1.0)));
 
 	vec4 land = texture(terrain_map, map_uv(rb));
+	float road_d = road_distance(rb);
 	blade_col = texture(color_map, map_uv(rb)).rgb;
 	float hc = hash12(vec2(cid, 4.0)) - 0.5;
 	blade_col *= vec3(1.0 + 0.1 * hc, 1.0 + 0.04 * hc, 1.0 - 0.12 * hc) * (1.0 + (hash1 - 0.5) * 0.12);
@@ -126,11 +134,11 @@ void vertex() {
 	// level of detail: smooth area density, each blade keeps itself by its hash
 	float want = min(1.0, pow(full_density_to / max(dist, 0.1), density_fall));
 	float keep_p = want / tile_density * (1.0 - smoothstep(fade_start, fade_end, dist));
-	bool keep = hash2 < keep_p && dist >= keep_from && dist < keep_to && land.g > road_clear && land.b > 0.76 + hash0 * 0.04;
+	bool keep = hash2 < keep_p && dist >= keep_from && dist < keep_to && road_d > road_clear && land.b > 0.76 + hash0 * 0.04;
 	float widen = clamp(inversesqrt(max(want, 1e-4)) * 3.0 / tuft_blades, 1.0, max_widen);   // keep the cover
 
 	// shape: height, tilt, bend per clump and per blade
-	float verge = smoothstep(road_clear, road_clear + 2.5, land.g) * 0.7 + 0.3;
+	float verge = smoothstep(road_clear, road_clear + 2.5, road_d) * 0.7 + 0.3;
 	float h = blade_height * mix(0.5, 0.95, mix(hash12(vec2(cid, 2.0)), hash0, 0.4)) * mix(0.85, 1.15, hash1) * CUSTOM0.w * verge;
 	float half_w = 0.045 * mix(0.7, 1.2, hash1) * widen;
 	float tilt = mix(0.12, 0.5, hash12(vec2(cid, 3.0)) * 0.5 + hash1 * 0.5);
@@ -143,7 +151,7 @@ void vertex() {
 	f = normalize(mix(f, away, hash12(vec2(cid, 5.0)) * 0.55) + 1e-4);
 	float wind_a = texture(wind_noise, rb * 0.004 / wind_speed + TIME * 0.004 * wind_speed).x * TAU;
 	vec2 wind_v = vec2(cos(wind_a), sin(wind_a));
-	float wind_s = mix(0.2, 1.0, texture(wind_noise, rb * 0.02 / wind_speed + TIME * 0.05).x);
+	float wind_s = mix(0.2, 1.0, texture(wind_noise, rb * 0.008 / wind_speed + TIME * 0.012).x);
 	wind_s *= wind_s * wind_speed;
 	f = normalize(mix(f, wind_v, wind_s * 0.35) + 1e-4);
 	float lean_wind = dot(f, wind_v) * wind_s * 0.55;

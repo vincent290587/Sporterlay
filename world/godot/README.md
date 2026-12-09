@@ -279,8 +279,9 @@ games, made entirely from our own code (no textures or models from any game).
   blade keeps or drops itself by its hash, and kept blades widen to keep the cover; at the
   edge (215-250 m) they drop out one by one. Far away the normals turn towards the
   ground's and the shine fades. The ground where grass grows is shaded the colour the grass has from afar
-  (`terrain_map` on the ground material), so the field has no visible edge. Blades sit on
-  a baked map (height, road distance, slope) and keep off the road and rock faces. Plus a
+  (`road_map` on the ground material), so the field has no visible edge. Blades sit on
+  a baked map (height, slope) and keep off rock faces, and off the road by a 1 m map of
+  exact distances to its centre line. Plus a
   few TreeGen broadleaf groves. To put this grass in another world, follow
   [`docs/grass-recipe.md`](docs/grass-recipe.md).
 - **Light**: low warm sun, warm ambient, thick warm haze with aerial perspective.

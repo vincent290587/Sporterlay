@@ -15,7 +15,7 @@ code goes**: the MIT licence asks for it. Nothing in it comes from any game.
 Dense grass is drawn only around the camera, from a few small MultiMeshes reused as tiles
 that jump along with the camera. The CPU never places a blade on the land: every tile
 holds the same flat pattern of tuft positions, and the vertex shader looks up the land
-under each tuft in a baked texture (height, road distance, slope, colour), then builds
+under each tuft in baked textures (height, slope and colour; road distance on a finer map), then builds
 each blade as a Bézier curve, shapes it by its clump, bends it in the wind, and drops it if
 it is on the road, on rock, or not needed at this distance. The ground underneath is
 shaded the colour the grass has from afar, so where the blades end nothing shows.
@@ -25,7 +25,7 @@ shaded the colour the grass has from afar, so where the blades end nothing shows
 | Need | Why | In Painted Fields |
 |---|---|---|
 | A height grid (or any `height(x, z)`) | blades stand on it | `ValleyTerrain.heights`, `N`×`N` at `STEP` = 5 m |
-| Road distance at a point | no blades on the road, short ones on the verge | `ValleyTerrain.road_d` |
+| The road's centre line | no blades on the road, short ones on the verge | `route.points`, baked by `PaintedBlades._bake_road_map` into a 1 m map of exact distances (the terrain's 5 m `road_d`, blended between grid points, put the grass edge a metre or two off the road: blades on it in places, a bare strip in others) |
 | Slope (normal y) | no blades on rock faces | `normal_at(x, z).y` |
 | Ground colour (sRGB) | each blade takes the colour of the ground under it | `color_at(x, z, h, ny, 1e9)` (1e9: the green, not the road's dirt tint) |
 | A ground shader you can edit | to match the grass from afar | `painted_ground.gdshader` |
@@ -47,14 +47,14 @@ moving map around the rider that is re-baked when the rider has moved half its s
    ground colour (sRGB; the shader declares it `source_color`). Texel *centres* sit on the
    grid points: `map_origin` is the world xz of texel (0, 0), `map_step` the spacing.
    Linear filtering then matches the ground mesh closely enough (a few cm).
-3. **Add the node** once, after the ground: `parent.add_child(BladeGrass.new(land,
+3. **Add the node** once, after the ground: `parent.add_child(BladeGrass.new(land, route,
    ground_material))`. It finds the camera itself each frame (`get_viewport().
    get_camera_3d()`), so it works with the rider, `--cam=` and `--look=`.
 4. **Tie in the ground shader.** Copy the block from `painted_ground.gdshader`: the
-   uniforms `terrain_map`, `map_origin`, `map_step`, `road_clear`, `grass_tint`, and in
+   uniforms `road_map`, `road_origin`, `road_step`, `road_clear`, `grass_tint`, and in
    `fragment()` the part that mixes the ground colour towards
    `mix(COLOR.rgb, painted, 0.35) * grass_tint` where the road distance is past
-   `road_clear`. `PaintedBlades._init` copies the map uniforms to the ground material.
+   `road_clear`. `PaintedBlades._init` copies the road map uniforms to the ground material.
    Without this the grass field has a visible rim when seen from above.
 5. **Set the colours.** The blade colours come from the colour map: base
    `g * (0.3, 0.5, 0.22)`, tip `g * (1.2, 1.18, 0.75) + (0.07, 0.07, 0)`. A world with
@@ -95,9 +95,12 @@ clump-only heights made blocky patches with ground between them: keep them mild.
 
 ### Wind (from GodotGrass and the talk)
 A scrolling, domain-warped Perlin texture gives a wind direction (slow, large scale) and
-strength (faster, smaller scale). Strength turns blades towards the wind (35 %), leans the
-tip control point, and adds a sine bob per blade. It only shows in motion: judge it in a
-ride, not a still.
+strength (gust patches of about 9 m drifting at about 2 m/s, so each blade's lean changes
+over several seconds; the first version's 3.5 m patches every ~1.4 s made the field
+flicker). Strength turns blades towards the wind (35 %), leans the tip control point, and
+adds a sine bob per blade. The bob is a wave along a fixed direction: phased by
+`dot(position, wind direction)`, it sped up with the distance from the origin as the wind
+turned. It only shows in motion: judge it in a ride or a `--write-movie` clip, not a still.
 
 ### Level of detail without rings
 The area density the field wants is `min(1, (FULL_DENSITY_TO / d) ^ DENSITY_FALL)` with
@@ -143,7 +146,7 @@ when looking towards the sun, times **0.55** to match our toon ground (GodotGras
 | shader | `blade_height` | 1.0 | blades are 0.5-0.95 m × clump × blade × verge |
 | | `clump_size` | 1.6 m | Voronoi cell size |
 | | `wind_speed` | 1.0 | wind |
-| | `road_clear` | road half width + 0.5 | no blades inside; verge blades shorter for 2.5 m |
+| | `road_clear` | road half width + 0.1 | no blades inside; verge blades shorter for 2.5 m |
 | | slope cut | normal y > 0.76-0.80 | no blades on rock |
 | ground shader | `grass_tint` | 0.78 | ground under grass: the grass's far colour |
 

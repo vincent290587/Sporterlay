@@ -14,9 +14,9 @@ uniform float band_height = 4.0;   // m per stone band
 // Where grass grows (off the road, not steep) the ground takes the colour the grass has
 // from afar, with softer blotches, so the grass field has no visible edge (set by
 // PaintedBlades; the road and rock keep their own look).
-uniform sampler2D terrain_map : filter_linear, repeat_disable;   // R height, G road distance, B normal y
-uniform vec2 map_origin = vec2(-1200.0);
-uniform float map_step = 5.0;
+uniform sampler2D road_map : filter_linear, repeat_disable;   // R distance to the road's centre line (fine)
+uniform vec2 road_origin = vec2(0.0);   // world xz of its first texel's centre
+uniform float road_step = 1.0;
 uniform float road_clear = -1.0;   // < 0: no grass cover (no map set)
 uniform float grass_tint = 0.78;
 
@@ -57,8 +57,7 @@ vec3 painted_rock(vec3 p) {
 void fragment() {
 	vec3 g = painted_grass(COLOR.rgb, wpos.xz);
 	if (road_clear > 0.0) {
-		vec2 uv = ((wpos.xz - map_origin) / map_step + 0.5) / vec2(textureSize(terrain_map, 0));
-		float rd = texture(terrain_map, uv).g;
+		float rd = texture(road_map, ((wpos.xz - road_origin) / road_step + 0.5) / vec2(textureSize(road_map, 0))).r;
 		float cover = smoothstep(road_clear - 0.3, road_clear + 0.6, rd);
 		g = mix(g, mix(COLOR.rgb, g, 0.35) * grass_tint, cover);
 	}

@@ -23,6 +23,12 @@ const SPLIT := 47.0
 ## Tile densities (tufts per row, relative): each tile takes the lowest that still holds
 ## what its nearest point wants, and the shader drops blades down to the smooth curve.
 const LEVELS := [1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.13]
+## The road distance map: exact distances to the road's centre line on a fine grid around
+## the route. The terrain's own road distance is on its 5 m grid, and blended between
+## those points it put the grass edge a metre or two off the road ribbon (blades on the
+## road in one place, a bare strip in the next).
+const ROAD_STEP := 1.0
+const ROAD_REACH := 8.0          # m: past this the map just says "far"
 
 var terrain: PaintedTerrain
 var material := ShaderMaterial.new()
@@ -49,12 +55,13 @@ class Grid:
 
 
 ## `ground`: the ground's material, told where the grass grows so it can match it.
-func _init(land: PaintedTerrain, ground: ShaderMaterial) -> void:
+func _init(land: PaintedTerrain, route: Route, ground: ShaderMaterial) -> void:
 	terrain = land
 	name = "Blades"
 	material.shader = SHADER
 	_bake_maps()
-	for k in ["terrain_map", "map_origin", "map_step", "road_clear"]:
+	_bake_road_map(route)
+	for k in ["road_clear", "road_map", "road_origin", "road_step"]:
 		ground.set_shader_parameter(k, material.get_shader_parameter(k))
 	material.set_shader_parameter("wind_noise", _noise_texture(FastNoiseLite.TYPE_PERLIN, 0.0275, 512, true))
 	var rng := RandomNumberGenerator.new()
@@ -111,6 +118,48 @@ func _process(_delta: float) -> void:
 		grid.follow(cam.global_position, terrain)
 
 
+## Distance to the road's centre line (segments between route points) every ROAD_STEP m,
+## over the route's bounds plus ROAD_REACH, capped at ROAD_REACH.
+func _bake_road_map(route: Route) -> void:
+	var pts := route.points
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for p in pts:
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.z))
+		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.z))
+	lo -= Vector2.ONE * (ROAD_REACH + ROAD_STEP)
+	hi += Vector2.ONE * (ROAD_REACH + ROAD_STEP)
+	var w := int(ceil((hi.x - lo.x) / ROAD_STEP)) + 1
+	var h := int(ceil((hi.y - lo.y) / ROAD_STEP)) + 1
+	var d := PackedFloat32Array()
+	d.resize(w * h)
+	d.fill(ROAD_REACH)
+	var reach := int(ceil(ROAD_REACH / ROAD_STEP))
+	var n := pts.size()
+	for m in n:
+		var a := Vector2(pts[m].x, pts[m].z)
+		var b := Vector2(pts[(m + 1) % n].x, pts[(m + 1) % n].z)   # a loop: the last joins the first
+		var ab := b - a
+		var len2 := maxf(ab.length_squared(), 1e-6)
+		var i0 := maxi(int(floor((minf(a.x, b.x) - lo.x) / ROAD_STEP)) - reach, 0)
+		var i1 := mini(int(ceil((maxf(a.x, b.x) - lo.x) / ROAD_STEP)) + reach, w - 1)
+		var j0 := maxi(int(floor((minf(a.y, b.y) - lo.y) / ROAD_STEP)) - reach, 0)
+		var j1 := mini(int(ceil((maxf(a.y, b.y) - lo.y) / ROAD_STEP)) + reach, h - 1)
+		for j in range(j0, j1 + 1):
+			var z := lo.y + j * ROAD_STEP
+			for i in range(i0, i1 + 1):
+				var q := Vector2(lo.x + i * ROAD_STEP, z)
+				var t := clampf((q - a).dot(ab) / len2, 0.0, 1.0)
+				var dist := q.distance_to(a + ab * t)
+				var k := j * w + i
+				if dist < d[k]:
+					d[k] = dist
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_RF, d.to_byte_array())
+	material.set_shader_parameter("road_map", ImageTexture.create_from_image(img))
+	material.set_shader_parameter("road_origin", lo)
+	material.set_shader_parameter("road_step", ROAD_STEP)
+
+
 ## The terrain as two textures: (height, road distance, normal y) and the ground colour.
 func _bake_maps() -> void:
 	var n := ValleyTerrain.N
@@ -129,7 +178,7 @@ func _bake_maps() -> void:
 	material.set_shader_parameter("color_map", ImageTexture.create_from_image(col))
 	material.set_shader_parameter("map_origin", Vector2(-ValleyTerrain.HALF, -ValleyTerrain.HALF))
 	material.set_shader_parameter("map_step", ValleyTerrain.STEP)
-	material.set_shader_parameter("road_clear", Route.HALF_WIDTH + 0.5)
+	material.set_shader_parameter("road_clear", Route.HALF_WIDTH + 0.1)   # the road map is exact to a few cm
 	material.set_shader_parameter("fade_start", RADIUS - FADE)
 	material.set_shader_parameter("fade_end", RADIUS)
 	material.set_shader_parameter("full_density_to", FULL_DENSITY_TO)

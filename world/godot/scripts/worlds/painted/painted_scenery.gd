@@ -32,7 +32,7 @@ static func build(parent: Node3D, terrain: PaintedTerrain, route: Route, seed: i
 	ground.shader = GROUND
 	_mesh(parent, terrain.build_mesh(), ground, true)
 	_mesh(parent, Roads.ribbon(route, PackedByteArray(), ROAD_PALETTE), ground, false)   # painted the same way
-	parent.add_child(PaintedBlades.new(terrain, ground))
+	parent.add_child(PaintedBlades.new(terrain, route, ground))
 	var rock_rng := RandomNumberGenerator.new()   # own generators: one part's changes don't move the others
 	rock_rng.seed = seed + 2
 	_rocks(parent, terrain, route, rock_rng)
