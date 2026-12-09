@@ -283,25 +283,39 @@ static func spruce(rng: RandomNumberGenerator, height: float, radius: float, tie
 			var k2 := (k + 1) % segs
 			leaves.tri(apex, rim[k], rim[k2])
 			leaves.quad(rim[k], under[k], under[k2], rim[k2])
-		# a fringe of needles hanging from the hem points
+		# fronds hanging from the hem: many narrow sprays, each bent down in two parts, of
+		# varied length and angle (eight wide flat strips read as saw-edged rectangles)
 		if lod == 0:
-			for k in range(0, segs, 2):
-				var d: Vector3 = dirs[k]
+			var fronds := segs * 2
+			for k in fronds:
+				var a := spin + TAU * (k + rng.randf_range(-0.3, 0.3)) / fronds
+				var d := Vector3(cos(a), 0.0, sin(a))
 				var side := Vector3(-d.z, 0.0, d.x)
-				var root := d * reach * 0.75 + Vector3(0.0, rim_y + 0.05, 0.0)
-				var tip := d * reach * 1.18 + Vector3(0.0, rim_y - reach * 0.38, 0.0)
-				var w := reach * 0.28
+				var len := reach * rng.randf_range(0.35, 0.6)
+				var droop := rng.randf_range(0.3, 0.6)
+				var root := d * reach * rng.randf_range(0.6, 0.8) + Vector3(0.0, rim_y + 0.08, 0.0)
+				var mid := root + (d * 0.85 + Vector3.DOWN * droop * 0.6).normalized() * len * 0.5
+				var tip := mid + (d * 0.55 + Vector3.DOWN * droop * 1.3).normalized() * len * 0.5
+				var w := reach * rng.randf_range(0.15, 0.2)
+				var twist := side.rotated(d, rng.randf_range(-0.5, 0.5))   # not all flat to the cone
 				var n := (d + Vector3.UP * 0.6).normalized()
-				var c0 := tier_dark.lerp(tier_light, 0.3)
+				var shade := rng.randf_range(0.2, 0.6)
+				var c0 := tier_dark.lerp(tier_light, shade * 0.7)
 				c0.a = NEEDLES
-				var c1 := tier_dark.lerp(tier_light, 0.55)
+				var c1 := tier_dark.lerp(tier_light, shade)
 				c1.a = NEEDLES
-				var i0 := leaves.add(root - side * w, n, c0, Vector2(0.0, 0.0))
-				var i1 := leaves.add(root + side * w, n, c0, Vector2(1.0, 0.0))
-				var i2 := leaves.add(tip + side * w * 0.6, n, c1, Vector2(1.0, 1.0))
-				var i3 := leaves.add(tip - side * w * 0.6, n, c1, Vector2(0.0, 1.0))
+				var c2 := tier_dark.lerp(tier_light, shade + 0.2)
+				c2.a = NEEDLES
+				var i0 := leaves.add(root - twist * w, n, c0, Vector2(0.0, 0.0))
+				var i1 := leaves.add(root + twist * w, n, c0, Vector2(1.0, 0.0))
+				var i2 := leaves.add(mid + twist * w * 0.9, n, c1, Vector2(1.0, 0.5))
+				var i3 := leaves.add(mid - twist * w * 0.9, n, c1, Vector2(0.0, 0.5))
+				var i4 := leaves.add(tip + twist * w * 0.7, n, c2, Vector2(1.0, 1.0))
+				var i5 := leaves.add(tip - twist * w * 0.7, n, c2, Vector2(0.0, 1.0))
 				leaves.tri_raw(i0, i1, i2)
 				leaves.tri_raw(i0, i2, i3)
+				leaves.tri_raw(i3, i2, i4)
+				leaves.tri_raw(i3, i4, i5)
 	return _commit(bark, leaves, lod)
 
 

@@ -1,7 +1,7 @@
 // Tree crowns. Normals point away from the crown's centre (set by TreeGen), so the toon
 // light shades a crown as one soft volume. COLOR.a picks the cut-out:
 //   0    solid (cluster cores, conifer core)
-//   0.5  needle frond: a tapering strip with a jagged edge
+//   0.5  needle frond: a stem with fine needles, tapering to a point
 //   0.75 needle tuft: a spiky burst (pine)
 //   1    leaf clump: a scalloped disc
 // The tree sways as one piece with its bark (sway.gdshaderinc). Tiers dissolve into each
@@ -40,11 +40,14 @@ float tuft(vec2 uv) {
 	return step(length(p), edge);
 }
 
+// a needle frond: a thin stem with fine needles slanting towards the tip on both sides,
+// the frond tapering to a point
 float needles(vec2 uv) {
 	float across = abs(uv.x - 0.5) * 2.0;
-	float shape = smoothstep(0.0, 0.12, uv.y) * (1.0 - uv.y * 0.55);
-	float teeth = 1.0 - 0.35 * abs(fract(uv.y * 9.0) - 0.5) * 2.0;
-	return step(across, shape * teeth);
+	float shape = smoothstep(0.0, 0.06, uv.y) * (1.0 - uv.y * 0.6);
+	float saw = fract(uv.y * 26.0 - across * 1.4);   // each needle leans out towards the tip
+	float needle = 0.55 + 0.45 * smoothstep(0.7, 0.0, saw);
+	return step(across, shape * needle);
 }
 
 void fragment() {
