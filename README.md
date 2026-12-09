@@ -82,6 +82,13 @@ Workouts with a fixed FTP (`ftpOverride` in the export) use that FTP, as in Zwif
   button does in the bottom-right corner of the overlay's screen. A pressed button lights up there, and
   the map also pops up for a few seconds after you rebind something.
 
+### Peltroller remote (optional)
+A knob-and-screen remote over Bluetooth LE. Turn it on with tray → **Extras → Peltroller remote (knob)**. Sporterlay finds it by its name and connects by itself.
+- Push the button for the menu: **Target power**, **Gear**, **Fan** and **Iso cadence** are adjusted with the knob, and the remote's screen shows their value.
+  **Pause / resume**, **Next interval**, **Restart interval**, **ERG on / off** and **Isokinetic on / off** run when picked.
+  **Virtual world** starts or switches to the world you pick, or stops it.
+- The top line on the remote shows what the last action did, otherwise power, heart rate and cadence.
+
 ### 5. Ride
 1. Wake the trainer (pedal a few strokes) and put the HR strap on. It pairs with the first trainer/strap it hears.
 2. Load a workout (intervals.icu menu, or *Local workout files*) — or none, to just ride and shift.

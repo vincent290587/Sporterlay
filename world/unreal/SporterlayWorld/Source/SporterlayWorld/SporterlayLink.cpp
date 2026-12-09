@@ -3,6 +3,8 @@
 #include "Common/UdpSocketBuilder.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Sockets.h"
@@ -18,6 +20,7 @@ bool USporterlayLink::DoesSupportWorldType(const EWorldType::Type WorldType) con
 void USporterlayLink::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	FParse::Value(FCommandLine::Get(), TEXT("port="), Port);   // -port=N (Sporterlay's tray launcher) wins over the ini
 	Socket = FUdpSocketBuilder(TEXT("SporterlayLink"))
 		.AsNonBlocking()
 		.BoundToAddress(FIPv4Address(127, 0, 0, 1))
@@ -76,6 +79,16 @@ void USporterlayLink::Tick(float DeltaTime)
 		{
 			Power = FMath::Clamp(static_cast<float>(Watts), 0.0f, 3000.0f);
 			LastReceived = FPlatformTime::Seconds();
+			double Mark = 0.0;
+			if (Json->TryGetNumberField(TEXT("mark"), Mark))
+			{
+				const int32 M = static_cast<int32>(Mark);
+				if (MarkSeen >= 0 && M > MarkSeen)
+				{
+					MarksPending += M - MarkSeen;
+				}
+				MarkSeen = M;   // also the baseline, and a reset when Sporterlay restarts
+			}
 		}
 	}
 }

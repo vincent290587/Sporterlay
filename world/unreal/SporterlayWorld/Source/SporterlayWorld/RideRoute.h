@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "GameFramework/Actor.h"
+#include "RideTrack.h"
 #include "RideRoute.generated.h"
 
 class USplineComponent;
@@ -13,7 +14,7 @@ class UStaticMesh;
 class UMaterialInterface;
 
 UCLASS()
-class SPORTERLAYWORLD_API ARideRoute : public AActor
+class SPORTERLAYWORLD_API ARideRoute : public AActor, public IRideTrack
 {
 	GENERATED_BODY()
 
@@ -65,6 +66,10 @@ public:
 	UFUNCTION(CallInEditor, Category = "Route")
 	void SnapToGround();
 
+	// Replaces the route with these points (world space, cm) and rebuilds the road.
+	UFUNCTION(BlueprintCallable, Category = "Route")
+	void SetPoints(const TArray<FVector>& WorldPoints, bool bClosedLoop);
+
 	float Length() const;
 	// Wraps on a closed loop, clamps otherwise.
 	float WrapDistance(float Distance) const;
@@ -74,6 +79,13 @@ public:
 	float GradeAt(float Distance) const;
 
 	virtual void OnConstruction(const FTransform& Transform) override;
+
+	// IRideTrack
+	virtual double TrackLength() const override { return Length(); }
+	virtual double WrapTrackDistance(double Distance) const override { return WrapDistance((float)Distance); }
+	virtual FVector TrackLocationAt(double Distance) override { return LocationAt((float)Distance); }
+	virtual FVector TrackRightAt(double Distance) override { return RightAt((float)Distance); }
+	virtual float TrackGradeAt(double Distance) override { return GradeAt((float)Distance); }
 
 private:
 	void BuildRoad();

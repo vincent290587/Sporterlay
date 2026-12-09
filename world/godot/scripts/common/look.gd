@@ -17,6 +17,7 @@ const DEFAULTS := {
 	"fog": Color(0.70, 0.80, 0.93),
 	"fog_density": 0.00032,
 	"saturation": 1.08,
+	"exposure": 1.0,
 	"sky_shader": "res://shaders/sky.gdshader",
 	"sky_params": {},           # extra uniforms for the sky shader
 	"fog_height": 0.0,          # with fog_height_density > 0: thicker fog below this height
@@ -53,6 +54,7 @@ static func apply(parent: Node3D, overrides := {}) -> DirectionalLight3D:
 	env.ambient_light_energy = o.ambient_energy
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.tonemap_exposure = o.exposure
 	env.fog_enabled = true
 	env.fog_light_color = o.fog
 	env.fog_density = o.fog_density

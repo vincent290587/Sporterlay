@@ -70,8 +70,18 @@ Properly dark, on purpose. `scripts/worlds/transylvania/`:
   distance, the nearest 4 with shadows.
 - **`TransBats`**: big flocks round the great tower and the keep, and small groups
   low over the road all round the loop, closer together and bigger near the castle.
-  One MultiMesh flown entirely in `bat.gdshader` (orbit and wingbeat from per-instance
-  custom data); they're lit, so the torches catch them.
+  Life size (25-45 cm across). One MultiMesh flown entirely in `bat_hunt.gdshader`, as in
+  the Unreal version: each hunts in fast loops and figures of eight (6-15 m across,
+  10.5-15.5 m/s, a flutter, now and then a dive) round a point drifting slowly round its
+  circle (per-instance custom data), pointed along its flight and banked into the turns;
+  they're lit, so the torches catch them.
+- **`TransStorm`**: lightning every 15-45 s, 1.5-7 km off: a directional flash in 2-4
+  pulses (shadows away from the strike), the sky lit towards it (`night_sky.gdshader`'s
+  `flash`), a jagged bolt (`bolt.gdshader`, unshaded, not fogged), and the thunder after
+  the time sound takes to arrive (capped at 9 s), quieter further off. The six clips
+  (`assets/sounds/thunder_*.ogg`, near to far) are made by `tools/thunder_clips.py` from
+  the Unreal version's physical model (`trans_prep.thunder_samples`). `--stormhold=T`
+  strikes at T s, ahead, and holds the flash for 2 s (for screenshots).
 - **`TransScenery`**: spruce, late-autumn beech, dead and twisted trees (more near the
   castle and in the hollows), rocks, ferns, black pools. The mist is a FogVolume
   (`mist.gdshader`) below `TransLand.MIST` over a thin volumetric haze; the height fog
@@ -294,10 +304,12 @@ One way, and optional on both sides:
 
 ```
 Sporterlay ──UDP 127.0.0.1:47810, 4 Hz──▶ PowerLink ──▶ Rider (own bike physics) ──▶ camera on the Route
-            {"v":1,"power":245}            0 W after 2 s without a packet
+            {"v":1,"power":245,"mark":2}   0 W after 2 s without a packet
 ```
 
-- Sporterlay only sends raw power (tray → Extras → *Send power to the virtual world*).
+- Sporterlay only sends raw power (tray → Extras → *Send power to the virtual world*),
+  plus `mark`, a count of the "Mark this spot in the virtual world" Click-button presses
+  (bind one in tray → *Zwift Click buttons*); each rise marks the spot like **M**.
   Nothing comes back: the world's hills, grade and speed never reach Sporterlay or the
   trainer. ERG, gears and Sporterlay's own speed and distance are unaffected.
 - Sporterlay doesn't need the world, and the world doesn't need Sporterlay: without
@@ -320,7 +332,7 @@ world and seed picked in the same submenu (a change restarts a running world). S
 Desktop, `C:\Tools\Godot` and similar, or the program chosen with *Choose the world program…*.
 It imports the project on the first start and closes the world when Sporterlay quits.
 
-Keys: **Esc** quit, **H** hide the status line, **F3** frame rate, **F4** detail levels, **F2** next world, **F11** fullscreen/windowed,
+Keys: **Esc** quit, **H** hide the status line, **L** bike light (off at start), **F3** frame rate, **F4** detail levels, **F2** next world, **F11** fullscreen/windowed, **M** or **Space** mark the spot to fix later (a screenshot plus a line in `marks/marks.txt` in the user data folder with the world, seed, distance and two command lines that bring the view back: `--at=` for the ride view, `--at= --cam=` for the exact camera),
 **Up/Down** manual power while Sporterlay isn't sending.
 
 Options (after `--` when launching the editor binary, directly on an exported exe):
@@ -392,6 +404,6 @@ come.
 A new world is a class with `route` and `build(parent, seed)`, registered in
 `main.gd`'s `worlds`.
 
-Rider tuning is at the top of `rider.gd`: with 85 kg, CdA 0.32 and Crr 0.004, 250 W
-gives ~37 km/h on the flat. Look tuning: colours at the top of each world's terrain script and `meshes.gd`,
+Rider tuning is at the top of `rider.gd`: a gravel bike on 50-55 mm tyres: 86 kg, CdA 0.39, Crr
+0.010, capped at 38 km/h; 250 W gives ~32 km/h on the flat, 18 km/h at 4 %, 11 km/h at 8 %. Look tuning: colours at the top of each world's terrain script and `meshes.gd`,
 light and fog in each world's `Look.apply()` overrides.

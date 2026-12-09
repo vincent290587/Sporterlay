@@ -4,16 +4,16 @@ extends Node3D
 ## route: climbs slow you down on screen, but nothing reaches the trainer.
 
 const GRAVITY := 9.81
-const WHEEL_INERTIA_KG := 1.0     # both wheels' rotational inertia, as extra mass
+const WHEEL_INERTIA_KG := 1.5     # both wheels' rotational inertia, as extra mass (50-55 mm tyres)
 const MIN_DRIVE_SPEED := 0.25     # m/s; caps the push force P / v when starting off. At 1.0 the
                                   # cap (P / 1 m/s) was below what a climb takes at low power: 30 W
                                   # on 6.5 % never got going, nor anything under ~60 W from a stop
-const MAX_SPEED := 30.0
+const MAX_SPEED := 38.0 / 3.6     # m/s: 38 km/h, downhill too
 const STEP := 1.0 / 120.0
 
-var total_mass_kg := 85.0         # rider + bike
-var cda := 0.32                   # on the hoods; ~0.25 in the drops
-var crr := 0.004
+var total_mass_kg := 86.0         # rider + a ~10 kg gravel bike
+var cda := 0.39                   # gravel bike: upright on flared bars, fat tyres
+var crr := 0.010                  # 50-55 mm gravel tyres on a mixed road
 var air_density := 1.225
 var drivetrain_efficiency := 0.976
 var eye_height := 1.55
@@ -26,6 +26,8 @@ var distance := 0.0
 var odometer := 0.0
 var grade := 0.0
 var camera := Camera3D.new()
+## A handlebar light, off until L is pressed.
+var bike_light := SpotLight3D.new()
 var _placed := false
 
 
@@ -35,6 +37,19 @@ func _ready() -> void:
 	camera.far = 12000.0
 	add_child(camera)
 	camera.make_current()
+	# on the bars, ~1.05 m up and 0.5 m ahead of the eye, lighting the road ahead
+	bike_light.position = Vector3(0.0, -0.5, -0.5)
+	bike_light.rotation = Vector3(deg_to_rad(-1.5), 0.0, 0.0)
+	bike_light.light_color = Color(0.92, 0.95, 1.0)
+	bike_light.light_energy = 10.0
+	bike_light.spot_range = 60.0
+	bike_light.spot_attenuation = 1.2
+	bike_light.spot_angle = 30.0
+	bike_light.spot_angle_attenuation = 2.5
+	bike_light.light_specular = 0.0   # toon.gdshaderinc: no bands, so no ring in the beam
+	bike_light.shadow_enabled = true
+	bike_light.visible = false
+	add_child(bike_light)
 
 
 ## Forget the camera's smoothing, for a jump to another road.

@@ -100,6 +100,10 @@ class Settings:
     world_name: str = "riverlands"  # which world the tray starts (--world=)
     world_seed: int = 7             # its variant (--seed=)
     world_program: str = ""         # exported exe or Godot binary; empty = look for one
+    world_unreal_program: str = ""  # packaged Unreal world or UnrealEditor(.exe); empty = look for one
+    # Peltroller knob-and-screen remote over BLE (remote.py)
+    remote: bool = False
+    remote_address: str = ""  # filled in after the first connection
 
     @classmethod
     def load(cls) -> "Settings":

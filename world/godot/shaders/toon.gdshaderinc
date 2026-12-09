@@ -31,7 +31,8 @@ void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	if (!LIGHT_IS_DIRECTIONAL) {
 		float a = ATTENUATION;
-		float banded = mix(a, floor(a * 4.0 + 0.6) / 4.0, 0.22);
+		// fires are drawn in soft bands; a light with no specular (the bike light) stays smooth
+		float banded = SPECULAR_AMOUNT > 0.0 ? mix(a, floor(a * 8.0 + 0.6) / 8.0, 0.35) : a;
 		DIFFUSE_LIGHT += LIGHT_COLOR / PI * smoothstep(-0.15, 0.35, ndl) * banded;
 #ifdef TOON_GLINT
 		SPECULAR_LIGHT += LIGHT_COLOR * toon_glint(LIGHT, VIEW) * a * 0.5;

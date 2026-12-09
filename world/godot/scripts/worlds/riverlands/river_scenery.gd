@@ -21,7 +21,8 @@ const RUST := Color(0.70, 0.42, 0.22)
 const FLOWERS := ["Plant_7", "Plant_7_Big"]
 
 
-static func build(parent: Node3D, land: RiverLand, route: Route, bridge: PackedByteArray, cliffs: RiverCliffs, seed: int) -> void:
+## Returns the ecology, whose `placed` trees --export writes out.
+static func build(parent: Node3D, land: RiverLand, route: Route, bridge: PackedByteArray, cliffs: RiverCliffs, seed: int) -> RiverEcology:
 	var toon := ShaderMaterial.new()
 	toon.shader = TOON
 	var grass_mat := ShaderMaterial.new()
@@ -62,6 +63,7 @@ static func build(parent: Node3D, land: RiverLand, route: Route, bridge: PackedB
 	_fences(b, land, route, bridge, rng)
 	_mesh(parent, b.commit(), toon, true)
 	print("  small props: %d ms" % (Time.get_ticks_msec() - t))
+	return eco
 
 
 ## Blob trees on the far hills around the basin, where the woods (RiverLand.skirt_woods)

@@ -304,8 +304,16 @@ static func _giant_trees(parent: Node3D, land: GiantLand, route: Route,
 		[sw[2], null, TREE_MID, TREE_FAR, false, TreeGen.materials(2), 500.0],
 		[Meshes.broadleaf_far(rng, SWAMP_DARK, SWAMP_LIGHT), blob, TREE_FAR, TREE_VISIBLE, false, [blob], 700.0]], "trees")
 	w += snags.build_tiers(parent, [[TreeGen.dead(rng), null, 0.0, TREE_MID, true, TreeGen.materials(4), 300.0]], "trees")
-	for inst in roots:
-		inst.build(parent, _roots_mesh(rng, TreeGen.BARK.darkened(0.15)), mat, ROOTS_VISIBLE, true, 0.0, "trees")
+	placed.broadleaf = broad
+	placed.pine = pine
+	placed.swamp = swamp
+	placed.snag = snags
+	root_meshes = []
+	for k in roots.size():
+		placed["roots_%d" % k] = roots[k]
+		var rm := _roots_mesh(rng, TreeGen.BARK.darkened(0.15))
+		root_meshes.append(rm)
+		roots[k].build(parent, rm, mat, ROOTS_VISIBLE, true, 0.0, "trees")
 	print("  ripples: ", ripples.build(parent, _ripple_plane(), _ripple_mat(0.26), RIPPLE_VISIBLE, false, 0.0, "props"))
 	print("  giant trees: ", n, " on land, ", w, " in the water")
 
@@ -366,6 +374,7 @@ static func _reeds(parent: Node3D, land: GiantLand, route: Route,
 			continue
 		var tint := Color(0.58, 0.62, 0.30).lerp(Color(0.72, 0.60, 0.32), rng.randf())
 		inst.put(Vector3(px, h, pz), rng.randf() * TAU, rng.randf_range(0.8, 1.35), rng.randf_range(1.2, 2.1), tint)
+	placed.reeds = inst
 	print("  reeds: ", inst.build(parent, Meshes.reeds_leaning(rng), mat, REEDS_VISIBLE, false, 0.0, "reeds"))
 
 ## Tall grass on the islands: a carpet of normal-size clumps over the island ground
@@ -475,6 +484,7 @@ static func _giant_ferns(parent: Node3D, land: GiantLand, route: Route,
 			if rng.randf() > smoothstep(0.12, 0.45, forest.get_noise_2d(c.x, c.y)) * 0.85 + 0.08:
 				continue
 			_fern_clump(inst, land, route, rng, c, 0.0, rng.randf_range(10.0, 30.0), rng.randi_range(3, 8))
+	placed.ferns = inst
 	print("  giant ferns: ", inst.build(parent, Meshes.fern(rng), mat, FERNS_VISIBLE, true, 0.0, "ferns"))
 
 
@@ -609,10 +619,18 @@ static func _lily_pads(parent: Node3D, land: GiantLand, route: Route,
 				var flower_tint := FLOWER_WHITE.lerp(FLOWER_PINK, rng.randf())
 				blooms.put(pos + Vector3(0.0, 0.05, 0.0), rng.randf() * TAU,
 					size * 0.22, 0.7, flower_tint)
+	placed.pads = pads
+	placed.blooms = blooms
 	print("  lily patches: ", centres.size())
 	print("  lily pads: ", pads.build(parent, pad_mesh, mat, LILY_VISIBLE, false, 0.0, "props"))
 	print("  lily flowers: ", blooms.build(parent, bloom_mesh, mat, LILY_VISIBLE, false, 0.0, "props"))
 
+
+## The Instancers that placed things, for the Unreal export (GiantWorld.export_data reads
+## their records): "broadleaf", "pine", "swamp", "snag", "roots_<k>", "reeds", "ferns", "pads",
+## "blooms"; and the root meshes. Only kept here, so the layout is the same with or without it.
+static var placed := {}
+static var root_meshes: Array[ArrayMesh] = []
 
 ## The giant land trees as (x, z, scale), for the ferns beneath them.
 static var _land_trees := PackedVector3Array()

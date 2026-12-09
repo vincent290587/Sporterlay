@@ -28,11 +28,12 @@ from .intervals import IntervalsClient
 from .media import AutoPause, MediaSessions, NowPlaying
 from .messages import MessageBox
 from .overlay import Overlay, _family, fmt_time
+from .remote import KIND_ACTION, KIND_CHOICE, KIND_VALUE, RemoteItem, RemoteLink
 from .ride import Ride
 from .settings import Settings, config_dir
 from .summary import summarize
 from .webscreen import WebScreen, ride_state, workout_key, workout_payload
-from .world import WORLDS, WorldLink, WorldProcess, find_program
+from .world import WORLDS, WorldLink, WorldProcess, is_unreal, program_for, switch_engine, takes_seed, worlds_for
 from .sources import AntSource, DemoSource
 from .workout import parse_zwo
 from .workoutdb import load_workout_db
@@ -68,6 +69,7 @@ ACTIONS = {
     "ramp_done": ("End ramp test (I'm done)", "Ramp done", "end_ramp_test"),
     "fan_up": ("Fan +10 %", "Fan +10%", "nudge_fan", +10),
     "fan_down": ("Fan −10 %", "Fan −10%", "nudge_fan", -10),
+    "world_mark": ("Mark this spot in the virtual world", "Mark spot", "mark_world"),
 }
 DEFAULT_CLICK_MAP = {
     "shift_up": "harder", "shift_down": "easier",
@@ -184,6 +186,8 @@ class Signals(QObject):
     zwift = pyqtSignal(bool)  # Zwift connected / gone
     fan_address = pyqtSignal(str)  # Headwind found: remember it
     world = pyqtSignal(str)  # world launcher status, to flash
+    remote = pyqtSignal(str, str, int)  # Peltroller command: item key, kind, argument
+    remote_address = pyqtSignal(str)  # Peltroller found: remember it
 
 
 class App:
@@ -240,6 +244,12 @@ class App:
         if self.settings.click_enabled and not args.no_click:
             self.click = ClickController(self.signals.button.emit, known=self.settings.click_pods,
                                          on_known=self.signals.click_pods.emit)
+        self.signals.remote.connect(self.remote_command)
+        self.signals.remote_address.connect(lambda a: self._set("remote_address", a))
+        self._remote_sim = args.remote_sim or ""
+        self.remote = None
+        if self.settings.remote or self._remote_sim:
+            self._start_remote()
         self.button_map = ButtonMap(self.settings, lambda b: ACTIONS[self.click_action(b)][1],
                                     self._click_map_status, self.overlay.screen)
 
@@ -315,6 +325,7 @@ class App:
         self.messages.refresh()
         self.button_map.refresh()
         self._web()
+        self._remote()
 
     # ---- second screen and HUD visibility -------------------------------------------------
     def _web(self) -> None:
@@ -439,6 +450,121 @@ class App:
         self.fan_profile.nudge(delta)
         off = self.fan_profile.offset
         self.flash(f"Fan {'+' if off >= 0 else '−'}{abs(off)} %" if self.ride.pedaling else "Fan: start pedaling first")
+
+    # ---- Peltroller remote (remote.py) ------------------------------------------------------
+    def _start_remote(self) -> None:
+        self.remote = RemoteLink(self.signals.remote.emit, address=self.settings.remote_address,
+                                 on_address=self.signals.remote_address.emit, sim=self._remote_sim)
+
+    def toggle_remote(self):
+        self._toggle("remote")
+        if self.settings.remote and self.remote is None:
+            self._start_remote()
+            self.flash("Remote on: looking for the Peltroller")
+        elif not self.settings.remote and self.remote is not None and not self._remote_sim:
+            self.remote.close()
+            self.remote = None
+            self.flash("Remote off")
+
+    def remote_items(self) -> list[RemoteItem]:
+        """The remote's menu. Value items are turned with the knob, actions run on a press,
+        a choice picks one of its options. Keys are dispatched in remote_command()."""
+        return [
+            RemoteItem("target", "Target power", KIND_VALUE),
+            RemoteItem("gear", "Gear", KIND_VALUE),
+            RemoteItem("fan", "Fan", KIND_VALUE),
+            RemoteItem("iso_cadence", "Iso cadence", KIND_VALUE),
+            RemoteItem("pause", "Pause / resume", KIND_ACTION),
+            RemoteItem("skip", "Next interval", KIND_ACTION),
+            RemoteItem("back", "Restart interval", KIND_ACTION),
+            RemoteItem("erg", "ERG on / off", KIND_ACTION),
+            RemoteItem("iso", "Isokinetic on / off", KIND_ACTION),
+            RemoteItem("world", "Virtual world", KIND_CHOICE, tuple(WORLDS.values()) + ("Stop world",)),
+        ]
+
+    def remote_values(self) -> dict[str, str]:
+        r, s = self.ride, self.settings
+        p = r.player
+        if p is None:
+            workout = "no workout"
+        elif p.finished:
+            workout = "finished"
+        else:
+            workout = f"step {p.index() + 1}/{len(p.workout.segments)}" + (" paused" if p.paused else "")
+        target = r.target_watts()
+        off = f" ({s.target_offset_w:+d})" if s.target_offset_w else ""
+        if r.iso:
+            gear = f"ISO {s.iso_cadence} rpm"
+        elif r.torque_target is not None:
+            gear = f"{r.torque_target:.0f} Nm"
+        else:
+            gear = f"{s.gear} / {len(r.ratios)}" + (" ERG" if r.erg_active else "")
+        if self.fan is None:
+            fan = "off"
+        elif not self.fan.connected:
+            fan = "searching"
+        else:
+            o = self.fan_profile.offset
+            fan = f"{self.fan_profile.speed} %" + (f" ({o:+d})" if o else "")
+        world = WORLDS.get(s.world_name, s.world_name)
+        return {
+            "target": f"{target} W{off}" if target is not None else f"no target{off}",
+            "gear": gear,
+            "fan": fan,
+            "iso_cadence": f"{s.iso_cadence} rpm" + (" (on)" if r.iso else ""),
+            "pause": workout,
+            "skip": workout,
+            "back": workout,
+            "erg": "on" if s.erg else "off",
+            "iso": "on" if r.iso else "off",
+            "world": world if self.world_proc.running else "stopped",
+        }
+
+    def remote_status(self) -> str:
+        text, until = self._flash
+        if text and time.monotonic() < until:
+            return text
+        t = self.ride.telemetry
+        if not t.trainer_connected:
+            return self.source.status
+        bits = [f"{self.ride.power_display or 0}W"]  # compact: about 17 characters fit on the remote
+        if t.heart_rate:
+            bits.append(f"{t.heart_rate:.0f}bpm")
+        if t.cadence is not None:
+            bits.append(f"{t.cadence:.0f}rpm")
+        return " ".join(bits)
+
+    def _remote(self) -> None:
+        if self.remote is not None:
+            self.remote.publish(self.remote_items(), self.remote_values(), self.remote_status())
+
+    def remote_command(self, key: str, kind: str, arg: int):
+        if kind == "adjust":
+            if key == "target":
+                self.bump_target(10 * arg)
+            elif key == "gear":
+                step = 1 if arg > 0 else -1
+                for _ in range(abs(arg)):  # one shift per knob step (iso/torque steps use the sign)
+                    self.shift(step)
+            elif key == "fan":
+                self.nudge_fan(10 * arg)
+            elif key == "iso_cadence":
+                self.set_iso_cadence(self.settings.iso_cadence + 5 * arg)
+                if not self.ride.iso:
+                    self.flash(f"Isokinetic cadence {self.settings.iso_cadence} rpm (mode off)")
+        elif kind == "press":
+            fn = {"pause": self.toggle_pause, "skip": self.skip, "back": self.back,
+                  "erg": self.toggle_erg, "iso": self.toggle_iso}.get(key)
+            if fn:
+                fn()
+        elif kind == "choose" and key == "world":
+            keys = list(WORLDS)
+            if arg >= len(keys):
+                self.stop_world()
+            else:
+                self._set("world_name", keys[arg])
+                self.start_world()  # starts it, or restarts it as the new world
+        self._remote()  # the new value goes out without waiting for the next tick
 
     def now_playing_text(self):
         return self.music.text(time.monotonic(), self.settings.now_playing)
@@ -786,6 +912,8 @@ class App:
             bits.append(self.zwift.status)
         if self.fan and not self.fan.connected:
             bits.append(self.fan.status)
+        if self.remote and not self.remote.connected:
+            bits.append(self.remote.status)
         p = self.ride.player
         if self.ramp and p and p.workout is self.ramp.workout and self.ramp.in_ramp(p.elapsed) and not self.ramp.ended:
             bits.append("Ramp test: keep going, under 60 rpm ends it")
@@ -1054,6 +1182,8 @@ class App:
         self.source.close()
         if self.click:
             self.click.close()
+        if self.remote:
+            self.remote.close()
         if self.zwift:
             self.zwift.close()
         if self.fan:
@@ -1199,6 +1329,10 @@ class App:
                 else f"  ({self.fan.status.removeprefix('Fan: ')})"
         act("Control the fan from HR and W′" + fan_state, self.toggle_fan, checked=s.fan, menu=fm)
         act("Edit fan profile (fan.json)…", self._edit_fan_profile, menu=fm)
+        rs = ""
+        if self.remote:
+            rs = "  (connected)" if self.remote.connected else f"  ({self.remote.status.removeprefix('Remote: ')})"
+        act("Peltroller remote (knob)" + rs, self.toggle_remote, checked=s.remote or bool(self._remote_sim), menu=xm)
         rm = m.addMenu("Rides")
         act("Record rides (.fit)", self.toggle_recording, checked=s.record_rides, menu=rm)
         rec = self.recorder
@@ -1265,38 +1399,52 @@ class App:
             self.world = None
             self.flash("Stopped sending power to the virtual world")
 
+    def mark_world(self):
+        if self.world is None:
+            self.flash("Not sending to the virtual world")
+            return
+        self.world.mark()
+        self.flash("Virtual world: spot marked")
+
     def _world_menu(self, vm, act):
         s = self.settings
-        program = find_program(s.world_program)
+        unreal = is_unreal(s.world_name)
+        program = program_for(s.world_name, s)
         running = self.world_proc.running
         label = WORLDS.get(s.world_name, s.world_name)
         if running:
             act("Stop the virtual world", self.stop_world, menu=vm)
             act("Restart it", self.start_world, menu=vm)
         else:
-            act(f"Start the virtual world  ({label}, seed {s.world_seed})", self.start_world,
-                enabled=program is not None, menu=vm)
+            act(f"Start the virtual world  ({label}" + (f", seed {s.world_seed}" if takes_seed(s.world_name) else "") + ")",
+                self.start_world, enabled=program is not None, menu=vm)
         act("Send power to the virtual world", self.toggle_world, checked=s.world, menu=vm)
         vm.addSeparator()
+        em = vm.addMenu(f"Engine: {'Unreal' if unreal else 'Godot'}")
+        grp = QActionGroup(em)
+        for name, u in (("Godot", False), ("Unreal", True)):
+            grp.addAction(act(name, lambda u=u: self.set_world("world_name", switch_engine(s.world_name, u)),
+                              checked=unreal == u, menu=em))
         wm = vm.addMenu(f"World: {label}")
         grp = QActionGroup(wm)
-        for key, name in WORLDS.items():
+        for key, name in worlds_for(unreal).items():
             grp.addAction(act(name, lambda key=key: self.set_world("world_name", key),
                               checked=s.world_name == key, menu=wm))
         sm = vm.addMenu(f"Seed: {s.world_seed}")
+        sm.setEnabled(takes_seed(s.world_name))   # a built Unreal level has one seed
         grp = QActionGroup(sm)
         for v in range(1, 11):
             grp.addAction(act(str(v), lambda v=v: self.set_world("world_seed", v), checked=s.world_seed == v, menu=sm))
         sm.addSeparator()
         act("Random seed", lambda: self.set_world("world_seed", random.randint(11, 9999)), menu=sm)
         vm.addSeparator()
-        act("Choose the world program…", self.choose_world_program, menu=vm)
         info = self.world_proc.status if running and self.world_proc.status else (
-            str(program) if program else "World program not found: choose the exe or Godot")
+            str(program) if program else ("Unreal not found (install the engine with the Epic launcher)" if unreal
+                                          else "Godot not found (put a Godot 4 binary in Downloads or C:\\Tools\\Godot)"))
         act(info, lambda: None, enabled=False, menu=vm)
 
     def start_world(self):
-        program = find_program(self.settings.world_program)
+        program = program_for(self.settings.world_name, self.settings)
         if program is None:
             self.flash("Virtual world: program not found (tray → Extras → Virtual world)")
             return
@@ -1313,13 +1461,6 @@ class App:
         self._set(key, value)
         if self.world_proc.running:
             self.start_world()   # restart with the new world / seed
-
-    def choose_world_program(self):
-        start = self.settings.world_program or str(Path.home())
-        path, _ = QFileDialog.getOpenFileName(None, "Choose SporterlayWorld.exe or a Godot 4 binary", start,
-                                              "Programs (*.exe);;All files (*)")
-        if path:
-            self._set("world_program", path)
 
     def _toggle_upload(self):
         self._toggle("icu_auto_upload")
@@ -1407,6 +1548,8 @@ def main(argv=None) -> int:
     ap.add_argument("--workout", help="path to a .zwo workout to load")
     ap.add_argument("--ftp", type=int, help="override FTP for this session")
     ap.add_argument("--no-click", action="store_true", help="don't look for a Zwift Click")
+    ap.add_argument("--remote-sim", metavar="HOST:PORT",
+                    help="use the Peltroller firmware simulator over TCP (e.g. 127.0.0.1:8081) instead of BLE")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
 

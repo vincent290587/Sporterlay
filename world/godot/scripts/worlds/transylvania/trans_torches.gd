@@ -28,6 +28,7 @@ var _lights: Array[OmniLight3D] = []
 var _phase := PackedFloat32Array()
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
+var parts := {}   # name: [Instancer, Mesh], for export_data
 
 
 func build(route: Route, castle_s: float, castle: TransCastle, seed: int) -> void:
@@ -84,13 +85,15 @@ func build(route: Route, castle_s: float, castle: TransCastle, seed: int) -> voi
 
 	var toon := ShaderMaterial.new()
 	toon.shader = load("res://shaders/toon_vcol.gdshader")
-	torches.build(self, _torch_mesh(), toon, 400.0, true)
-	braziers.build(self, _brazier_mesh(), toon, 400.0, true)
-	brackets.build(self, _bracket_mesh(), toon, 400.0, false)
-	crosses.build(self, _cross_mesh(), toon, 500.0, true)
+	parts = {"torch": [torches, _torch_mesh()], "brazier": [braziers, _brazier_mesh()],
+		"bracket": [brackets, _bracket_mesh()], "cross": [crosses, _cross_mesh()], "flame": [flames, _flame_mesh()]}
+	torches.build(self, parts.torch[1], toon, 400.0, true)
+	braziers.build(self, parts.brazier[1], toon, 400.0, true)
+	brackets.build(self, parts.bracket[1], toon, 400.0, false)
+	crosses.build(self, parts.cross[1], toon, 500.0, true)
 	var fm := ShaderMaterial.new()
 	fm.shader = load("res://shaders/flame.gdshader")
-	flames.build(self, _flame_mesh(), fm, 1600.0, false)
+	flames.build(self, parts.flame[1], fm, 1600.0, false)
 
 	for i in POOL:
 		var l := OmniLight3D.new()

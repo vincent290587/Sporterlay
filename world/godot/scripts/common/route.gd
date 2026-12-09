@@ -39,10 +39,16 @@ func build_loop(raw: PackedVector2Array, height: Callable, min_height: Callable)
 	for _i in 3:
 		h = _smooth_loop1(h, 20)
 	_limit_grade(h)
+	var floor_h := PackedFloat32Array()
+	floor_h.resize(count)
 	for m in count:
-		h[m] = maxf(h[m], min_height.call(flat[m].x, flat[m].y))
+		floor_h[m] = min_height.call(flat[m].x, flat[m].y)
+		h[m] = maxf(h[m], floor_h[m])
 	_limit_grade(h)
 	h = _smooth_loop1(h, 4)
+	# the cap and the smoothing average the floor away (the road ran under the water on some
+	# bridges): a last pass only lifts, onto the floor with ramps at the grade cap
+	_raise_to(h, floor_h)
 	points.resize(count)
 	for m in count:
 		points[m] = Vector3(flat[m].x, h[m], flat[m].y)
@@ -101,6 +107,21 @@ func _limit_grade(h: PackedFloat32Array) -> void:
 			over[k] = maxf(over[k], over[q] - lim)
 	for i in n:
 		h[i] = (under[i] + over[i]) * 0.5
+
+
+## Lifts h to at least floor_h, with ramps no steeper than MAX_GRADE either side (it never
+## lowers anything, so a profile within the cap stays within it).
+func _raise_to(h: PackedFloat32Array, floor_h: PackedFloat32Array) -> void:
+	var lim := MAX_GRADE * spacing
+	var n := h.size()
+	var up := floor_h.duplicate()
+	for _lap in 2:
+		for i in range(1, n + 1):
+			up[i % n] = maxf(up[i % n], up[i - 1] - lim)
+		for i in range(n - 2, -2, -1):
+			up[(i + n) % n] = maxf(up[(i + n) % n], up[(i + 1) % n] - lim)
+	for i in n:
+		h[i] = maxf(h[i], up[i])
 
 
 static func _smooth_loop1(a: PackedFloat32Array, w: int) -> PackedFloat32Array:

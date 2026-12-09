@@ -32,6 +32,15 @@ public:
 
 	const FString& GetError() const { return Error; }
 
+	// Sporterlay's "Mark this spot" presses since the last call ("mark" in the datagram counts
+	// them; each rise is one press, a drop means Sporterlay restarted).
+	int32 TakeMarks()
+	{
+		const int32 N = MarksPending;
+		MarksPending = 0;
+		return N;
+	}
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
@@ -44,5 +53,7 @@ private:
 	FSocket* Socket = nullptr;
 	float Power = 0.0f;
 	double LastReceived = -1.0e9;
+	int32 MarkSeen = -1;
+	int32 MarksPending = 0;
 	FString Error;
 };

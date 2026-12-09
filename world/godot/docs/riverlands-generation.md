@@ -557,6 +557,15 @@ godot --path world/godot --windowed --resolution 1280x720 -- \
 godot --path world/godot -- --world=riverlands --map=/tmp/map.png --shot=/tmp/x.png
 ```
 
+```bash
+# the generated data for Unreal (world/unreal/tools/riverlands_prep.py runs this itself)
+godot --headless --path world/godot -- --world=riverlands --seed=7 --export=/tmp/rl7
+```
+
+`--export` writes the render heights, water levels, the analysis and biome maps, the
+water sheet, the road and every tree (`RiverWorld.export_data()`, format in `meta.json`),
+then quits.
+
 The console shows each step's time, the prop counts and where the bridges are
 (`bridges at: 2073 m, …`). Use those distances with `--at` to look at a bridge.
 

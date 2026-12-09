@@ -15,6 +15,7 @@ ARideRoute::ARideRoute()
 	PrimaryActorTick.bCanEverTick = false;
 	Spline = CreateDefaultSubobject<USplineComponent>(TEXT("Spline"));
 	SetRootComponent(Spline);
+	Spline->SetMobility(EComponentMobility::Static);   // the road pieces are static and attach to it
 	// a 400 m straight to start from; edit the points in the viewport or import a GPX
 	Spline->ClearSplinePoints(false);
 	Spline->AddSplinePoint(FVector::ZeroVector, ESplineCoordinateSpace::Local, false);
@@ -146,6 +147,23 @@ void ARideRoute::SnapToGround()
 	}
 	Spline->UpdateSpline();
 	UE_LOG(LogRideRoute, Log, TEXT("Snapped %d of %d points to the ground"), Snapped, Spline->GetNumberOfSplinePoints());
+#if WITH_EDITOR
+	RerunConstructionScripts();
+#endif
+}
+
+void ARideRoute::SetPoints(const TArray<FVector>& WorldPoints, bool bClosedLoop)
+{
+	Modify();
+	Spline->Modify();
+	Spline->ClearSplinePoints(false);
+	for (const FVector& P : WorldPoints)
+	{
+		Spline->AddSplinePoint(P, ESplineCoordinateSpace::World, false);
+	}
+	Spline->SetClosedLoop(bClosedLoop, false);
+	Spline->UpdateSpline();
+	UE_LOG(LogRideRoute, Log, TEXT("Route set: %d points, %.2f km%s"), WorldPoints.Num(), Length() / 100000.0f, bClosedLoop ? TEXT(", loop") : TEXT(""));
 #if WITH_EDITOR
 	RerunConstructionScripts();
 #endif

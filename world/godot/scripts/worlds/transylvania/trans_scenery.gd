@@ -22,8 +22,14 @@ const ROAD := [Color(0.27, 0.24, 0.21), Color(0.33, 0.30, 0.26), Color(0.36, 0.3
 
 enum { SPRUCE_T, BEECH_T, BEECH_DARK_T, DEAD_T, TWISTED_T }
 
+# what was placed, for TransWorld.export_data: [x, y, z, kind, scale, scale_y, yaw]
+static var placed_trees: Array = []
+static var placed_rocks: Array = []   # [x, y, z, size]
+
 
 static func build(parent: Node3D, land: TransLand, route: Route, seed: int, blocked := Callable()) -> void:
+	placed_trees.clear()
+	placed_rocks.clear()
 	for c in [["trees", 1.0], ["ferns", 0.3], ["boulders", 0.4]]:
 		Lod.category(c[0], c[1])
 	var toon := ShaderMaterial.new()
@@ -125,7 +131,9 @@ static func _trees(parent: Node3D, land: TransLand, rng: RandomNumberGenerator, 
 				sets[key] = Instancer.new(TREE_CHUNK)
 			var s := rng.randf_range(0.75, 1.3)
 			var sy := s * rng.randf_range(0.9, 1.2)
-			(sets[key] as Instancer).put(Vector3(px, h - 0.1, pz), rng.randf() * TAU, s, sy, Color(1, 1, 1).darkened(rng.randf() * 0.2))
+			var yaw := rng.randf() * TAU
+			placed_trees.append([px, h - 0.1, pz, kind, s, sy, yaw])
+			(sets[key] as Instancer).put(Vector3(px, h - 0.1, pz), yaw, s, sy, Color(1, 1, 1).darkened(rng.randf() * 0.2))
 		x += cell
 	var n := 0
 	var blob: ShaderMaterial = TreeGen.materials(3)[0]
@@ -190,6 +198,7 @@ static func _rocks(parent: Node3D, land: TransLand, rng: RandomNumberGenerator, 
 		if land.road_distance_at(px, pz) < Route.HALF_WIDTH + 1.0 + s * (1.4 if mk != null else 0.7) or _is_blocked(blocked, px, pz):
 			continue
 		var tint := Color(0.8, 0.8, 0.88).darkened(rng.randf() * 0.25)
+		placed_rocks.append([px, h, pz, s])
 		(mk.pick(rng) if mk != null else rocks).put(Vector3(px, h - s * 0.15, pz), rng.randf() * TAU, s, s * rng.randf_range(0.7, 1.1), tint)
 	var n := rocks.build(parent, Meshes.rock(rng), mat, TREE_VISIBLE, true, 0.0, "boulders")
 	if mk != null:
