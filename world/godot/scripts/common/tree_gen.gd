@@ -91,12 +91,17 @@ static func branching(rng: RandomNumberGenerator, p: Dictionary, dark: Color, li
 	var tips: Array[Vector3] = []
 	var lean := Vector3(rng.randf_range(-0.08, 0.08), 1.0, rng.randf_range(-0.08, 0.08)).normalized()
 	# root flare, then the trunk
-	Meshes.limb(bark, Vector3(0.0, -0.6, 0.0), Vector3(0.0, 0.5, 0.0), p.trunk_r * 1.6, p.trunk_r, 7, bark_col.darkened(0.1))
+	# (the flare runs 0.2 m into the trunk, a bit thinner: ending flush at 0.5 m left a pale
+	# seam where the tilted trunk met its flat top)
+	Meshes.limb(bark, Vector3(0.0, -0.6, 0.0), Vector3(0.0, 0.7, 0.0), p.trunk_r * 1.6, p.trunk_r * 0.95, 7, bark_col.darkened(0.1))
 	var mids: Array[Vector3] = []
 	_grow(bark, tips, mids, rng, Vector3(0.0, 0.5, 0.0), lean, p.trunk, p.trunk_r, p.depth, p, bark_col, lod)
 	if bark_col == BIRCH_BARK:
+		# dark marks by a hash of the vertex, not the generator: drawing one number per
+		# vertex made every later tree change whenever the bark's vertex count did
 		for i in bark.colors.size():
-			if rng.randf() < 0.22:
+			var q := bark.verts[i] * 7.31
+			if fposmod(sin(q.x * 12.9898 + q.y * 78.233 + q.z * 37.719) * 43758.5453, 1.0) < 0.22:
 				bark.colors[i] = BIRCH_BARK.darkened(0.75)
 	if leafless:
 		return _commit(bark, leaves, 4)
@@ -144,8 +149,7 @@ static func _grow(bark: MeshBuilder, tips: Array[Vector3], mids: Array[Vector3],
 	var r_end := radius * taper
 	var segs := 6 if depth >= 2 else 4
 	if lod == 0 or depth >= 2 + int(lod >= 2):   # far away the thin limbs are hidden in the crown anyway
-		Meshes.limb(bark, start, mid, radius, (radius + r_end) * 0.5, segs if lod == 0 else 4, col)
-		Meshes.limb(bark, mid, end, (radius + r_end) * 0.5, r_end, segs if lod == 0 else 4, col)
+		Meshes.bent_limb(bark, start, mid, end, radius, (radius + r_end) * 0.5, r_end, segs if lod == 0 else 4, col)
 	if depth <= 1:
 		mids.append(mid)   # leaves along the outer limbs too, not only at their ends
 	if depth == 0:

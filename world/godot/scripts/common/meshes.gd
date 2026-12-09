@@ -448,6 +448,40 @@ static func limb(b: MeshBuilder, a: Vector3, c: Vector3, r0: float, r1: float, s
 		b.quad(start + s * 2, start + s2 * 2, start + s2 * 2 + 1, start + s * 2 + 1)
 
 
+## A limb bent at `m`: one tube a -> m -> c with three rings of one frame, so the two
+## halves share the middle ring. (Two `limb`s meeting at an angle left a wedge-shaped gap on
+## the outside of the bend, visible halfway up tree trunks.) The middle ring lies across the
+## mean of both directions, widened along the bend so the tube keeps its thickness.
+static func bent_limb(b: MeshBuilder, a: Vector3, m: Vector3, c: Vector3, r0: float, r1: float, r2: float,
+		segs: int, col: Color) -> void:
+	var d0 := (m - a).normalized()
+	var d1 := (c - m).normalized()
+	var dm := (d0 + d1).normalized()
+	var side := d0.cross(Vector3.UP)
+	if side.length() < 0.1:
+		side = Vector3.RIGHT
+	side = side.normalized()
+	var up := side.cross(d0).normalized()
+	var bend := d1 - d0 * d1.dot(d0)   # which way the limb turns, across d0
+	var mitre := 1.0 / maxf(cos(d0.angle_to(d1) * 0.5), 0.5)
+	var start := b.verts.size()
+	for s in segs:
+		var ang := TAU * s / segs
+		var o := side * cos(ang) + up * sin(ang)
+		var om := o - dm * o.dot(dm)   # on the middle ring's plane
+		if bend.length() > 1e-4:
+			var bn := bend.normalized()
+			om += bn * om.dot(bn) * (mitre - 1.0)
+		var o1 := (o - d1 * o.dot(d1)).normalized()
+		b.add(a + o * r0, o, col.darkened(0.1))
+		b.add(m + om * r1, om.normalized(), col.darkened(0.05))
+		b.add(c + o1 * r2, o1, col)
+	for s in segs:
+		var s2 := (s + 1) % segs
+		b.quad(start + s * 3, start + s2 * 3, start + s2 * 3 + 1, start + s * 3 + 1)
+		b.quad(start + s * 3 + 1, start + s2 * 3 + 1, start + s2 * 3 + 2, start + s * 3 + 2)
+
+
 ## A dead tree: a grey trunk with a few bare branches.
 static func dead_tree(rng: RandomNumberGenerator) -> ArrayMesh:
 	var b := MeshBuilder.new()
