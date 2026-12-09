@@ -98,7 +98,7 @@ One steady direction for the field (`wind_dir`). Gusts are bands of a smooth noi
 in the shader (two octaves of value noise with quintic easing), travelling downwind at
 `gust_speed` (4 m/s), `gust_length` (8 m) along the wind and `gust_width` (22 m) across
 it, so they sweep over the field. A gust turns blades towards the wind, leans the tip
-control point, and turns the blade's upper part pale (`gust_white`, `gust_sheen`), which is
+control point (up to `gust_lean`, 0.9 rad), and turns the blade's upper part pale (`gust_white`, `gust_sheen`), which is
 what makes the bands read from afar. A small flutter rides along with the bands, nearly in
 step between neighbours.
 
@@ -159,6 +159,7 @@ when looking towards the sun, times **0.55** to match our toon ground (GodotGras
 | | `wind_speed` | 1.0 | overall wind strength |
 | | `wind_dir` | (0.94, 0.34) | where the wind blows to; keep it fixed |
 | | `gust_speed` / `gust_length` / `gust_width` | 4 m/s / 8 m / 22 m | the gust bands |
+| | `gust_lean` | 0.9 rad | how far a full gust tips the blades downwind |
 | | `gust_white` / `gust_sheen` | 0.25 / pale green | how pale a gust turns the blades |
 | | `road_clear` | road half width + 0.1 | no blades inside; verge blades shorter for 2.5 m |
 | | slope cut | normal y > 0.76-0.80 | no blades on rock |

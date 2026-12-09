@@ -41,6 +41,7 @@ uniform vec2 wind_dir = vec2(0.94, 0.34);   // where the wind blows to (unit, xz
 uniform float gust_speed = 4.0;     // m/s the gust bands travel downwind
 uniform float gust_length = 8.0;    // m: band size along the wind
 uniform float gust_width = 22.0;    // m: band size across it
+uniform float gust_lean = 0.9;     // rad the tip leans downwind in a full gust (was 0.55)
 uniform float gust_white = 0.25;    // how pale a blade turns in a full gust (its upper part)
 uniform vec3 gust_sheen : source_color = vec3(0.78, 0.9, 0.62);   // the pale it turns to
 uniform float clump_size = 1.6;            // m between clump centres
@@ -185,8 +186,8 @@ void vertex() {
 	float wind_s = mix(0.15, 1.0, g) * wind_speed;
 	sway = smoothstep(0.25, 1.0, g);
 	f = normalize(mix(f, wind_dir, 0.15 + wind_s * 0.25) + 1e-4);
-	float lean_wind = dot(f, wind_dir) * wind_s * 0.55;
-	float bob = sin(TIME * 2.6 - along * 0.8 + hash0 * 1.2) * 0.025 * (0.2 + wind_s);
+	float lean_wind = dot(f, wind_dir) * wind_s * gust_lean;
+	float bob = sin(TIME * 2.6 - along * 0.8 + hash0 * 1.2) * 0.035 * (0.2 + wind_s);
 
 	// the Bézier blade, in its own frame (y up, z forward)
 	float lean = tilt + lean_wind + bob;
