@@ -368,18 +368,15 @@ func _sign(node: Node3D, data: Dictionary) -> void:
 	var white := StandardMaterial3D.new()
 	white.albedo_color = Color(0.93, 0.93, 0.91)
 	white.roughness = 0.75
+	var corner := 0.18 if style == "col" else 0.09   # rounded like a real road sign
 	var back := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(size.x, size.y, thick)
-	back.mesh = bm
+	back.mesh = _plate(size, corner, thick)
 	back.material_override = black
 	back.transform = Transform3D(face, centre)
 	node.add_child(back)
 	var inner := size - Vector2.ONE * border * 2.0
 	var front := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(inner.x, inner.y, 0.004)
-	front.mesh = fm
+	front.mesh = _plate(inner, maxf(corner - border, 0.02), 0.004)   # same centre: an even border
 	front.material_override = white
 	front.transform = Transform3D(face, centre + z * (thick * 0.5 + 0.002))
 	node.add_child(front)
@@ -393,6 +390,44 @@ func _sign(node: Node3D, data: Dictionary) -> void:
 		_sign_text(node, face, front_at - Vector3.UP * room.y * 0.3, text.get_slice("\n", 1), Vector2(room.x * 0.85, room.y * 0.3))
 	else:
 		_sign_text(node, face, front_at, text, room)
+
+
+## A flat plate `size` (m) with rounded corners of radius `r`, `thick` deep, centred on
+## the origin, its face towards +z.
+static func _plate(size: Vector2, r: float, thick: float) -> ArrayMesh:
+	var b := MeshBuilder.new()
+	var outline: Array[Vector2] = []
+	var outward: Array[Vector2] = []
+	var half := size * 0.5 - Vector2.ONE * r
+	var steps := 6
+	for c in 4:
+		var centre := Vector2(half.x * (1.0 if c == 0 or c == 3 else -1.0), half.y * (1.0 if c < 2 else -1.0))
+		for k in steps + 1:
+			var a := (c + float(k) / steps) * PI * 0.5
+			var d := Vector2(cos(a), sin(a))
+			outline.append(centre + d * r)
+			outward.append(d)
+	var n := outline.size()
+	var col := Color.WHITE
+	var front := b.add(Vector3(0.0, 0.0, thick * 0.5), Vector3.BACK, col)
+	var back := b.add(Vector3(0.0, 0.0, -thick * 0.5), Vector3.FORWARD, col)
+	var f0 := b.verts.size()
+	for p in outline:
+		b.add(Vector3(p.x, p.y, thick * 0.5), Vector3.BACK, col)
+	var k0 := b.verts.size()
+	for p in outline:
+		b.add(Vector3(p.x, p.y, -thick * 0.5), Vector3.FORWARD, col)
+	var s0 := b.verts.size()
+	for i in n:
+		var o := Vector3(outward[i].x, outward[i].y, 0.0)
+		b.add(Vector3(outline[i].x, outline[i].y, thick * 0.5), o, col)
+		b.add(Vector3(outline[i].x, outline[i].y, -thick * 0.5), o, col)
+	for i in n:
+		var j := (i + 1) % n
+		b.tri(front, f0 + i, f0 + j)
+		b.tri(back, k0 + i, k0 + j)
+		b.quad(s0 + i * 2, s0 + j * 2, s0 + j * 2 + 1, s0 + i * 2 + 1)
+	return b.commit()
 
 
 ## Text painted on a sign: centred at `at`, as big as fits in `room` (m).

@@ -209,7 +209,7 @@ around the rider is generated as they ride and dropped behind them. The same
   with a jetty, a boathouse and a moored raft (autumn); Transylvania's castle on a
   crag in a clearing (dusk forest); the natural arch and a ruined desert fort from the
   Raft pack (canyon). None yet in the wetland and alpine. A cairn with a banner on every col's summit. Signs
-  (`_sign`: a white board with a black border in front of metal posts, the text a lit
+  (`_sign`: a white board with a black border and rounded corners in front of metal posts, the text a lit
   Label3D sized to fit inside the border): at the foot of every col its (made-up) name
   big, with length, average grade and height gain underneath; a post every km up it
   with the km left and the next km's grade; a small board at the foot of every hill.
