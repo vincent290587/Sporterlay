@@ -36,6 +36,7 @@ uniform float density_fall = 1.3;          // then the area density falls as (fu
 uniform float max_widen = 9.0;
 
 uniform float wind_speed : hint_range(0.0, 5.0) = 1.0;   // overall strength
+uniform sampler2D gust_lattice : filter_linear, repeat_enable;   // R: a random value per texel (PaintedBlades)
 uniform vec2 wind_dir = vec2(0.94, 0.34);   // where the wind blows to (unit, xz); fixed: a
                                             // turning one moves far-off gust bands fast
 uniform float gust_speed = 4.0;     // m/s the gust bands travel downwind
@@ -78,17 +79,16 @@ mat4 modelview_inverse(mat4 modelview_matrix) {
 	return modelview_inv;
 }
 
-// value noise with quintic easing: smooth in space and time (a bilinear texture lookup
-// made each blade's lean speed jump at every texel the gusts crossed: stutter)
+// value noise with quintic easing: smooth in space and time (a plain bilinear texture
+// lookup made each blade's lean speed jump at every texel the gusts crossed: stutter).
+// The lattice values are a texture (one random value per texel, repeating); moving the
+// sample point to i + quintic(f) lets the hardware's bilinear filter do the smooth
+// interpolation in one fetch instead of four hashes.
 float value_noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-	float a = hash12(i);
-	float b = hash12(i + vec2(1.0, 0.0));
-	float c = hash12(i + vec2(0.0, 1.0));
-	float d = hash12(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+	return textureLod(gust_lattice, (i + u + 0.5) / vec2(textureSize(gust_lattice, 0)), 0.0).r;
 }
 
 // 0..1 gust strength at `along`, `across` (m in the wind's frame) now

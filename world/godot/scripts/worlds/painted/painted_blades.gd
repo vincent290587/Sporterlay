@@ -182,6 +182,7 @@ func _bake_maps() -> void:
 	material.set_shader_parameter("fade_end", RADIUS)
 	material.set_shader_parameter("full_density_to", FULL_DENSITY_TO)
 	material.set_shader_parameter("density_fall", DENSITY_FALL)
+	material.set_shader_parameter("gust_lattice", _gust_lattice(64))
 
 
 ## A tuft of TUFT_BLADES blades fanned out in different directions, so the ground
@@ -232,3 +233,15 @@ static func _multimesh(rng: RandomNumberGenerator, size: float, density: float, 
 			pos += Vector3(rng.randf_range(-jitter, jitter), 0.0, rng.randf_range(-jitter, jitter))
 			mm.set_instance_transform(i + j * row, Transform3D(Basis(), pos))
 	return mm
+
+
+## The gust noise's lattice: a random value per texel, `size` × `size`, repeating. The shader
+## interpolates it smoothly (see value_noise in painted_blades.gdshader).
+static func _gust_lattice(size: int) -> ImageTexture:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7171
+	var v := PackedFloat32Array()
+	v.resize(size * size)
+	for k in v.size():
+		v[k] = rng.randf()
+	return ImageTexture.create_from_image(Image.create_from_data(size, size, false, Image.FORMAT_RF, v.to_byte_array()))

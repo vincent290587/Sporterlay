@@ -94,8 +94,10 @@ Voronoi cells (`clump_size` 1.6 m, 3×3 search in the shader). A clump shares he
 clump-only heights made blocky patches with ground between them: keep them mild.
 
 ### Wind (after the talk)
-One steady direction for the field (`wind_dir`). Gusts are bands of a smooth noise computed
-in the shader (two octaves of value noise with quintic easing), travelling downwind at
+One steady direction for the field (`wind_dir`). Gusts are bands of a smooth noise (two
+octaves of value noise with quintic easing; the lattice is a 64×64 texture of random values,
+read at `i + quintic(f)` so the hardware's bilinear filter does the smooth interpolation in
+one fetch: hashing the four corners in the shader cost ~1 ms more), travelling downwind at
 `gust_speed` (4 m/s), `gust_length` (8 m) along the wind and `gust_width` (22 m) across
 it, so they sweep over the field. A gust turns blades towards the wind, leans the tip
 control point (up to `gust_lean`, 0.9 rad), and turns the blade's upper part pale (`gust_white`, `gust_sheen`), which is
