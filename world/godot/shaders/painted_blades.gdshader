@@ -39,10 +39,10 @@ uniform float wind_speed : hint_range(0.0, 5.0) = 1.0;   // overall strength
 uniform vec2 wind_dir = vec2(0.94, 0.34);   // where the wind blows to (unit, xz); fixed: a
                                             // turning one moves far-off gust bands fast
 uniform float gust_speed = 4.0;     // m/s the gust bands travel downwind
-uniform float gust_length = 14.0;   // m: band size along the wind
-uniform float gust_width = 40.0;    // m: band size across it
-uniform float gust_white = 0.4;     // how pale a blade turns in a full gust (its upper part)
-uniform vec3 gust_sheen : source_color = vec3(0.9, 0.93, 0.78);   // the pale it turns to
+uniform float gust_length = 8.0;    // m: band size along the wind
+uniform float gust_width = 22.0;    // m: band size across it
+uniform float gust_white = 0.25;    // how pale a blade turns in a full gust (its upper part)
+uniform vec3 gust_sheen : source_color = vec3(0.78, 0.9, 0.62);   // the pale it turns to
 uniform float clump_size = 1.6;            // m between clump centres
 uniform float blade_height = 1.0;
 uniform vec3 subsurface_scattering_color : source_color = vec3(1.0, 0.75, 0.1);
