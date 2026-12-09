@@ -5,7 +5,9 @@ extends Node3D
 
 const GRAVITY := 9.81
 const WHEEL_INERTIA_KG := 1.0     # both wheels' rotational inertia, as extra mass
-const MIN_DRIVE_SPEED := 1.0      # m/s; caps the push force P / v when starting off
+const MIN_DRIVE_SPEED := 0.25     # m/s; caps the push force P / v when starting off. At 1.0 the
+                                  # cap (P / 1 m/s) was below what a climb takes at low power: 30 W
+                                  # on 6.5 % never got going, nor anything under ~60 W from a stop
 const MAX_SPEED := 30.0
 const STEP := 1.0 / 120.0
 
