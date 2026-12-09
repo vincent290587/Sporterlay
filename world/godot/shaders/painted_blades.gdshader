@@ -147,7 +147,10 @@ void vertex() {
 	wind_s *= wind_s * wind_speed;
 	f = normalize(mix(f, wind_v, wind_s * 0.35) + 1e-4);
 	float lean_wind = dot(f, wind_v) * wind_s * 0.55;
-	float bob = sin(TIME * (2.0 + hash1 * 1.5) + hash0 * TAU + dot(rb, wind_v) * 0.35) * 0.07 * (0.3 + wind_s);
+	// the bob's travelling wave runs along a fixed direction: dot(rb, wind_v) grows with the
+	// distance from the origin, so a slowly turning wind spun its phase hundreds of degrees a
+	// second out on the road (the grass fluttered there, and was calm near the origin)
+	float bob = sin(TIME * (2.0 + hash1 * 1.5) + hash0 * TAU + dot(rb, vec2(0.8, 0.6)) * 0.35) * 0.07 * (0.3 + wind_s);
 
 	// the Bézier blade, in its own frame (y up, z forward)
 	float lean = tilt + lean_wind + bob;
