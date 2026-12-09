@@ -273,8 +273,10 @@ games, made entirely from our own code (no textures or models from any game).
   calls). Near, each instance is a tuft of three blades fanned out in different
   directions; past 35 m it is one coarse blade, widened. Each blade is a cubic Bézier curve built in the shader from
   height, tilt and bend (15 vertices near, 7 past 35 m). Voronoi clumps share height,
-  tilt, facing away from their centre, a pull towards it and a tint. Scrolling noise wind
-  turns blades and leans the tip control point, with a sine bob. The area density falls
+  tilt, facing away from their centre, a pull towards it and a tint. Wind from one steady
+  direction, with gust bands (smooth noise travelling downwind) that turn the blades, lean
+  the tip control point and turn the bent blades pale, plus a small flutter in step with
+  them. The area density falls
   smoothly as (15 m / d)^1.3: tiles take the lowest density level that holds it, each
   blade keeps or drops itself by its hash, and kept blades widen to keep the cover; at the
   edge (215-250 m) they drop out one by one. Far away the normals turn towards the

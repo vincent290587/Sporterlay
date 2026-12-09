@@ -63,7 +63,6 @@ func _init(land: PaintedTerrain, route: Route, ground: ShaderMaterial) -> void:
 	_bake_road_map(route)
 	for k in ["road_clear", "road_map", "road_origin", "road_step"]:
 		ground.set_shader_parameter(k, material.get_shader_parameter(k))
-	material.set_shader_parameter("wind_noise", _noise_texture(FastNoiseLite.TYPE_PERLIN, 0.0275, 512, true))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	var meshes := {}
@@ -183,24 +182,6 @@ func _bake_maps() -> void:
 	material.set_shader_parameter("fade_end", RADIUS)
 	material.set_shader_parameter("full_density_to", FULL_DENSITY_TO)
 	material.set_shader_parameter("density_fall", DENSITY_FALL)
-
-
-## The wind noise of GodotGrass's grass material (domain-warped Perlin).
-static func _noise_texture(kind: FastNoiseLite.NoiseType, freq: float, size: int, warp: bool) -> NoiseTexture2D:
-	var noise := FastNoiseLite.new()
-	noise.noise_type = kind
-	noise.frequency = freq
-	if warp:
-		noise.fractal_gain = 0.1
-		noise.domain_warp_enabled = true
-		noise.domain_warp_amplitude = 20.0
-		noise.domain_warp_frequency = 0.005
-	var tex := NoiseTexture2D.new()
-	tex.width = size
-	tex.height = size
-	tex.seamless = true
-	tex.noise = noise
-	return tex
 
 
 ## A tuft of TUFT_BLADES blades fanned out in different directions, so the ground

@@ -8,8 +8,12 @@
 //   height scale).
 // - Clumps: Voronoi cells over the field; a clump shares height, tilt, how much its blades
 //   face away from its centre, a pull towards its centre and a tint.
-// - Wind: a scrolling noise gives direction and strength; it turns blades towards it and
-//   leans the tip control point, with a sine bob per blade.
+// - Wind: one steady direction for the field; gusts are bands of a smooth noise (computed
+//   here, quintic, so a blade's lean has no kinks) travelling downwind, longer across the
+//   wind than along it, so they sweep over the field. They turn blades towards the wind and
+//   lean the tip control point, and turn their upper part pale; a small flutter rides
+//   along with them, nearly in step between neighbours (independent per-blade bobs made
+//   the field look alive).
 // - Level of detail: the area density falls smoothly with distance and each blade keeps or
 //   drops itself by its hash, so there are no ring jumps; kept blades widen to keep the
 //   cover. At the far edge blades drop out one by one (no flattened slivers).
@@ -31,8 +35,14 @@ uniform float full_density_to = 15.0;      // m: every tuft drawn up to here
 uniform float density_fall = 1.3;          // then the area density falls as (full / d) ^ this
 uniform float max_widen = 9.0;
 
-uniform sampler2D wind_noise;
-uniform float wind_speed : hint_range(0.0, 5.0) = 1.0;
+uniform float wind_speed : hint_range(0.0, 5.0) = 1.0;   // overall strength
+uniform vec2 wind_dir = vec2(0.94, 0.34);   // where the wind blows to (unit, xz); fixed: a
+                                            // turning one moves far-off gust bands fast
+uniform float gust_speed = 4.0;     // m/s the gust bands travel downwind
+uniform float gust_length = 14.0;   // m: band size along the wind
+uniform float gust_width = 40.0;    // m: band size across it
+uniform float gust_white = 0.4;     // how pale a blade turns in a full gust (its upper part)
+uniform vec3 gust_sheen : source_color = vec3(0.9, 0.93, 0.78);   // the pale it turns to
 uniform float clump_size = 1.6;            // m between clump centres
 uniform float blade_height = 1.0;
 uniform vec3 subsurface_scattering_color : source_color = vec3(1.0, 0.75, 0.1);
@@ -44,6 +54,7 @@ instance uniform float keep_to = 1e9;        // ...to here (m from the camera)
 
 varying vec3 blade_col;
 varying float near_k;
+varying float sway;   // 0..1: how hard the gust bends this blade
 
 // Source: https://www.shadertoy.com/view/Xt3cDn
 float hash12(vec2 x) {
@@ -64,6 +75,26 @@ mat4 modelview_inverse(mat4 modelview_matrix) {
 	mat4 modelview_inv = mat4(rotation_inv);
 	modelview_inv[3] = vec4(-(rotation_inv * modelview_matrix[3].xyz), 1.0);
 	return modelview_inv;
+}
+
+// value noise with quintic easing: smooth in space and time (a bilinear texture lookup
+// made each blade's lean speed jump at every texel the gusts crossed: stutter)
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float a = hash12(i);
+	float b = hash12(i + vec2(1.0, 0.0));
+	float c = hash12(i + vec2(0.0, 1.0));
+	float d = hash12(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// 0..1 gust strength at `along`, `across` (m in the wind's frame) now
+float gust(float along, float across) {
+	vec2 p = vec2((along - TIME * gust_speed) / gust_length, across / gust_width + TIME * 0.02);
+	float n = value_noise(p) * 0.65 + value_noise(p * 2.03 + vec2(17.1, 3.7)) * 0.35;
+	return smoothstep(0.3, 0.75, n);
 }
 
 float ease_in_quartic(float x) {
@@ -149,16 +180,13 @@ void vertex() {
 	vec2 f = vec2(cos(yaw), sin(yaw));
 	vec2 away = -to_c / max(length(to_c), 1e-3);
 	f = normalize(mix(f, away, hash12(vec2(cid, 5.0)) * 0.55) + 1e-4);
-	float wind_a = texture(wind_noise, rb * 0.004 / wind_speed + TIME * 0.004 * wind_speed).x * TAU;
-	vec2 wind_v = vec2(cos(wind_a), sin(wind_a));
-	float wind_s = mix(0.2, 1.0, texture(wind_noise, rb * 0.008 / wind_speed + TIME * 0.012).x);
-	wind_s *= wind_s * wind_speed;
-	f = normalize(mix(f, wind_v, wind_s * 0.35) + 1e-4);
-	float lean_wind = dot(f, wind_v) * wind_s * 0.55;
-	// the bob's travelling wave runs along a fixed direction: dot(rb, wind_v) grows with the
-	// distance from the origin, so a slowly turning wind spun its phase hundreds of degrees a
-	// second out on the road (the grass fluttered there, and was calm near the origin)
-	float bob = sin(TIME * (2.0 + hash1 * 1.5) + hash0 * TAU + dot(rb, vec2(0.8, 0.6)) * 0.35) * 0.07 * (0.3 + wind_s);
+	float along = dot(rb, wind_dir);
+	float g = gust(along, dot(rb, vec2(-wind_dir.y, wind_dir.x)));
+	float wind_s = mix(0.15, 1.0, g) * wind_speed;
+	sway = smoothstep(0.25, 1.0, g);
+	f = normalize(mix(f, wind_dir, 0.15 + wind_s * 0.25) + 1e-4);
+	float lean_wind = dot(f, wind_dir) * wind_s * 0.55;
+	float bob = sin(TIME * 2.6 - along * 0.8 + hash0 * 1.2) * 0.025 * (0.2 + wind_s);
 
 	// the Bézier blade, in its own frame (y up, z forward)
 	float lean = tilt + lean_wind + bob;
@@ -208,6 +236,9 @@ void fragment() {
 	ALBEDO = mix(base_color, tip_color, ease_in_quartic(t));
 	ALBEDO *= mix(0.25, 1.0, t * t);   // ambient occlusion low in the grass
 	ALBEDO = mix(g * 0.78, ALBEDO, 0.35 + 0.65 * near_k);   // far off: towards the colour the ground matches
+	// gusts turn the bent blades pale (their sheen and lighter side), so the bands read
+	// from afar as well
+	ALBEDO = mix(ALBEDO, gust_sheen * mix(0.8, 1.0, near_k), gust_white * sway * smoothstep(0.15, 0.9, t));
 	ROUGHNESS = mix(1.0, 0.5, t);
 	SPECULAR = 0.25 * near_k;
 }

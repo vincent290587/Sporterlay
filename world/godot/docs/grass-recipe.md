@@ -93,14 +93,25 @@ Voronoi cells (`clump_size` 1.6 m, 3×3 search in the shader). A clump shares he
 55 %), a pull towards its centre (up to 15 %) and a slight tint. A stronger pull (35 %) or
 clump-only heights made blocky patches with ground between them: keep them mild.
 
-### Wind (from GodotGrass and the talk)
-A scrolling, domain-warped Perlin texture gives a wind direction (slow, large scale) and
-strength (gust patches of about 9 m drifting at about 2 m/s, so each blade's lean changes
-over several seconds; the first version's 3.5 m patches every ~1.4 s made the field
-flicker). Strength turns blades towards the wind (35 %), leans the tip control point, and
-adds a sine bob per blade. The bob is a wave along a fixed direction: phased by
-`dot(position, wind direction)`, it sped up with the distance from the origin as the wind
-turned. It only shows in motion: judge it in a ride or a `--write-movie` clip, not a still.
+### Wind (after the talk)
+One steady direction for the field (`wind_dir`). Gusts are bands of a smooth noise computed
+in the shader (two octaves of value noise with quintic easing), travelling downwind at
+`gust_speed` (4 m/s), `gust_length` (14 m) along the wind and `gust_width` (40 m) across
+it, so they sweep over the field. A gust turns blades towards the wind, leans the tip
+control point, and turns the blade's upper part pale (`gust_white`, `gust_sheen`), which is
+what makes the bands read from afar. A small flutter rides along with the bands, nearly in
+step between neighbours.
+
+What went wrong before, so it doesn't come back:
+- A bilinear noise texture scrolled under the blades: each blade's lean speed jumped at
+  every texel the gusts crossed, which looked like stutter (worse the slower the gusts).
+- Every blade bobbed with its own frequency and phase: the field looked alive, not windy.
+- Anything phased by `dot(world position, wind direction)` with a turning wind moves
+  faster the further from the origin; keep the direction fixed (or work in local
+  coordinates).
+
+It only shows in motion and in real time: judge it in a ride, not a still or a
+fixed-rate `--write-movie` clip (which hides stutter).
 
 ### Level of detail without rings
 The area density the field wants is `min(1, (FULL_DENSITY_TO / d) ^ DENSITY_FALL)` with
@@ -145,7 +156,10 @@ when looking towards the sun, times **0.55** to match our toon ground (GodotGras
 | | `LEVELS` | 1.0 … 0.13 | tile density levels (tufts per row, relative) |
 | shader | `blade_height` | 1.0 | blades are 0.5-0.95 m × clump × blade × verge |
 | | `clump_size` | 1.6 m | Voronoi cell size |
-| | `wind_speed` | 1.0 | wind |
+| | `wind_speed` | 1.0 | overall wind strength |
+| | `wind_dir` | (0.94, 0.34) | where the wind blows to; keep it fixed |
+| | `gust_speed` / `gust_length` / `gust_width` | 4 m/s / 14 m / 40 m | the gust bands |
+| | `gust_white` / `gust_sheen` | 0.4 / pale green-white | how pale a gust turns the blades |
 | | `road_clear` | road half width + 0.1 | no blades inside; verge blades shorter for 2.5 m |
 | | slope cut | normal y > 0.76-0.80 | no blades on rock |
 | ground shader | `grass_tint` | 0.78 | ground under grass: the grass's far colour |
