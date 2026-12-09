@@ -209,9 +209,10 @@ around the rider is generated as they ride and dropped behind them. The same
   with a jetty, a boathouse and a moored raft (autumn); Transylvania's castle on a
   crag in a clearing (dusk forest); the natural arch and a ruined desert fort from the
   Raft pack (canyon). None yet in the wetland and alpine. A cairn with a banner on every col's summit. Signs
-  (`_sign`, a board and a Label3D): at the foot of every col its (made-up) name,
-  length, average grade and height gain; a post every km up it with the km left and
-  the next km's grade; a small yellow board at the foot of every hill.
+  (`_sign`: a white board with a black border in front of metal posts, the text a lit
+  Label3D sized to fit inside the border): at the foot of every col its (made-up) name
+  big, with length, average grade and height gain underneath; a post every km up it
+  with the km left and the next km's grade; a small board at the foot of every hill.
   Every 1-3 km a small roadside scene by biome (`_scene`, village and props kits, on
   a small level pad that only clears 6 m round it): a farm, a woodcutter's cabin, a
   chapel with graves, a trading post, a fishing hut with a jetty, a mountain hut. Pack models are

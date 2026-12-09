@@ -327,61 +327,91 @@ func _sign_at(s: float, text: String, style: String) -> Dictionary:
 	return {"at": p + route.right_at(s) * (Route.HALF_WIDTH + 1.6), "fwd": fwd, "text": text, "style": style}
 
 
-## A roadside sign: a board on a post with its text (Label3D), facing the rider.
-## "col": a big white board with a green band; "km": a small white post plate like
-## the race's km markers; "hill": a small yellow board.
+## A roadside sign: a white board with a black border on metal posts, the text painted on
+## it (Label3D, lit like the board, sized to fit inside the border), facing the rider.
+## "col": a big board on two posts; "km": a small post plate like the race's km
+## markers; "hill": a small board. (The board used to sit behind its posts, so the text
+## ran through the metal, and the text didn't fit or take the light.)
 func _sign(node: Node3D, data: Dictionary) -> void:
 	var fwd: Vector3 = data.fwd
-	var z := -fwd
+	var z := -fwd   # towards the rider
 	var x := Vector3.UP.cross(z).normalized()
 	var face := Basis(x, Vector3.UP, z)
 	var at: Vector3 = data.at
 	var style: String = data.style
-	var size := Vector2(4.6, 2.0) if style == "col" else (Vector2(1.2, 1.05) if style == "km" else Vector2(2.0, 0.8))
+	var size := Vector2(4.6, 2.0) if style == "col" else (Vector2(1.2, 1.05) if style == "km" else Vector2(2.2, 0.8))
 	var height := 2.4 if style == "col" else (1.2 if style == "km" else 1.6)
-	var board_col := Color(0.94, 0.94, 0.92) if style != "hill" else Color(0.96, 0.80, 0.22)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = board_col
-	mat.roughness = 0.8
+	var border := 0.1 if style == "col" else 0.06
+	var post_r := 0.05 if style == "col" else 0.04
+	var thick := 0.04
 	var post_mat := StandardMaterial3D.new()
-	post_mat.albedo_color = Color(0.42, 0.44, 0.46)
-	for px: float in ([-size.x * 0.35, size.x * 0.35] if style == "col" else [0.0]):
+	post_mat.albedo_color = Color(0.55, 0.57, 0.6)
+	post_mat.metallic = 0.6
+	post_mat.roughness = 0.45
+	var top := height - 0.3 + size.y - (0.2 if style == "km" else 0.0)
+	for px: float in ([-size.x * 0.32, size.x * 0.32] if style == "col" else [0.0]):
 		var post := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(0.09, height, 0.09)
+		var pm := CylinderMesh.new()
+		pm.top_radius = post_r
+		pm.bottom_radius = post_r
+		pm.height = top + 0.25
+		pm.radial_segments = 10
 		post.mesh = pm
 		post.material_override = post_mat
-		post.transform = Transform3D(face, at + x * px + Vector3.UP * (height * 0.5 - 0.3))
+		post.transform = Transform3D(face, at + x * px + Vector3.UP * (pm.height * 0.5 - 0.3))
 		node.add_child(post)
-	var board := MeshInstance3D.new()
+	# the board in front of the posts: black, with a white face inset by the border
+	var centre := at + Vector3.UP * (top - size.y * 0.5) + z * (post_r + thick * 0.5 + 0.005)
+	var black := StandardMaterial3D.new()
+	black.albedo_color = Color(0.05, 0.05, 0.06)
+	black.roughness = 0.7
+	var white := StandardMaterial3D.new()
+	white.albedo_color = Color(0.93, 0.93, 0.91)
+	white.roughness = 0.75
+	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(size.x, size.y, 0.06)
-	board.mesh = bm
-	board.material_override = mat
-	var centre := at + Vector3.UP * (height - 0.3 + size.y * 0.5 - (0.2 if style == "km" else 0.0)) - z * 0.06
-	board.transform = Transform3D(face, centre)
-	node.add_child(board)
-	if style == "col":
-		var band := MeshInstance3D.new()
-		var bb := BoxMesh.new()
-		bb.size = Vector3(size.x, 0.3, 0.07)
-		band.mesh = bb
-		var green := StandardMaterial3D.new()
-		green.albedo_color = Color(0.12, 0.42, 0.22)
-		band.material_override = green
-		band.transform = Transform3D(face, centre + Vector3.UP * (size.y * 0.5 - 0.15))
-		node.add_child(band)
+	bm.size = Vector3(size.x, size.y, thick)
+	back.mesh = bm
+	back.material_override = black
+	back.transform = Transform3D(face, centre)
+	node.add_child(back)
+	var inner := size - Vector2.ONE * border * 2.0
+	var front := MeshInstance3D.new()
+	var fm := BoxMesh.new()
+	fm.size = Vector3(inner.x, inner.y, 0.004)
+	front.mesh = fm
+	front.material_override = white
+	front.transform = Transform3D(face, centre + z * (thick * 0.5 + 0.002))
+	node.add_child(front)
+	# the text, measured with the label's font and scaled to fill the white face; a col
+	# board has its name big on top and the numbers smaller underneath
+	var room := inner - Vector2.ONE * (0.16 if style == "col" else 0.06)
+	var front_at := centre + z * (thick * 0.5 + 0.006)
+	var text: String = data.text
+	if style == "col" and text.contains("\n"):
+		_sign_text(node, face, front_at + Vector3.UP * room.y * 0.2, text.get_slice("\n", 0), Vector2(room.x, room.y * 0.55))
+		_sign_text(node, face, front_at - Vector3.UP * room.y * 0.3, text.get_slice("\n", 1), Vector2(room.x * 0.85, room.y * 0.3))
+	else:
+		_sign_text(node, face, front_at, text, room)
+
+
+## Text painted on a sign: centred at `at`, as big as fits in `room` (m).
+func _sign_text(node: Node3D, face: Basis, at: Vector3, text: String, room: Vector2) -> void:
 	var label := Label3D.new()
-	label.text = data.text
+	label.text = text
 	label.font_size = 64
-	label.pixel_size = 0.0058 if style == "col" else (0.0072 if style == "km" else 0.0056)
-	label.modulate = Color(0.08, 0.08, 0.1)
-	label.outline_size = 0
-	label.shaded = false
-	label.double_sided = false
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.line_spacing = 4.0
-	label.transform = Transform3D(face, centre + z * 0.04 - Vector3.UP * (0.08 if style == "col" else 0.0))
+	var font: Font = label.font if label.font else ThemeDB.fallback_font
+	var ts := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, label.font_size)
+	ts.y += text.count("\n") * label.line_spacing
+	label.pixel_size = minf(room.x / maxf(ts.x, 1.0), room.y / maxf(ts.y, 1.0))
+	label.modulate = Color(0.06, 0.06, 0.07)
+	label.outline_size = 0
+	label.shaded = true
+	label.double_sided = false
+	label.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.transform = Transform3D(face, at)
 	node.add_child(label)
 
 
