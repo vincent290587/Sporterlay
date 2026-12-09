@@ -22,7 +22,8 @@ namespace
 {
 	constexpr float Gravity = 9.81f;
 	constexpr float WheelInertiaKg = 1.5f;  // two gravel wheels' rotational inertia (50-55 mm tyres), as extra mass
-	constexpr float MinDriveSpeed = 1.0f;   // m/s; caps the push force P / v when starting off
+	constexpr float MinDriveSpeed = 0.25f;  // m/s; caps the push force P / v when starting off (at 1.0, 30 W
+	                                        // on 6.5 % never got going: P / 1 m/s is below what the climb takes)
 	constexpr float MaxSpeed = 38.0f / 3.6f; // m/s: 38 km/h, downhill too
 	constexpr float PhysicsStep = 1.0f / 120.0f;
 }
