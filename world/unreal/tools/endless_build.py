@@ -315,6 +315,8 @@ def kinds():
     clumps = {}
     for name, (paths, height, sink, centre, cull, shadows, leaf, tint) in KINDS.items():
         meshes = [m for m in (rb.load(p) for p in paths) if m]
+        if leaf == "bare":
+            meshes = [rb.bare_mesh(m) for m in meshes]
         if len(meshes) < len(paths):
             missing.append(f"{name} {len(paths) - len(meshes)}/{len(paths)}")
         if not meshes:

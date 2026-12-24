@@ -74,7 +74,7 @@ STAR_SHARE = 0.004
 # --- the forest -------------------------------------------------------------------
 TREES = "/Game/Riverlands/Trees"   # PVE models made by riverlands_trees.py
 # species in trees.csv: (models, height in m of a tree with CSV scale 1, leaves: None = as
-# modelled, "autumn" / "autumn_dark" = rust, "bare" = hidden)
+# modelled, "autumn" / "autumn_dark" = rust, "bare" = hidden, on rb.bare_mesh copies)
 TREE_SPECIES = {
     "spruce": (["Spruce_A", "Spruce_B", "Pine_A", "Pine_B"], 19.0, None),
     "beech": (["Broadleaf_A", "Broadleaf_B", "Birch_A"], 15.0, "autumn"),
@@ -822,6 +822,8 @@ def forest(info):
     leaves = {}
     for name, (models, height, leaf) in TREE_SPECIES.items():
         meshes = [m for m in (load(f"{TREES}/SM_{x}") for x in models) if m]
+        if leaf == "bare":
+            meshes = [rb.bare_mesh(m) for m in meshes]
         if not meshes:
             continue
         sp = unreal.TreeSpecies()

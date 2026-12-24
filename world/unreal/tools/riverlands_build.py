@@ -844,6 +844,29 @@ LEAF_SLOT = 1   # PVE deciduous models: 0 bark, 1 leaves, 2 bark
 PVE_LEAVES = "/ProceduralVegetationEditor/SampleAssets/StarterContent/DeciduousTree_01/Materials/MI_LeafTree_01_Foliage"
 
 
+def bare_mesh(mesh):
+    """SM_X_Bare: a copy of a PVE tree for leafless trees (leaves hidden by an opacity-0
+    material, M_Hidden). Under Nanite Foliage the models keep their shape as voxels far off, and
+    voxels ignore the opacity mask, so hidden leaves came back at a distance. The copy keeps
+    triangles at every distance. The original is shared with the leafy species and isn't touched."""
+    path = mesh.get_path_name().split(".")[0]
+    if path.endswith("_Bare"):
+        return mesh
+    copy = load(path + "_Bare") or eal.duplicate_asset(path, path + "_Bare")
+    if not copy:
+        raise RuntimeError(f"can't copy {path}")
+    none = unreal.NaniteShapePreservation.NONE
+    ns = copy.get_editor_property("nanite_settings")
+    if ns.get_editor_property("shape_preservation") != none:
+        ns.set_editor_property("shape_preservation", none)
+        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(copy, ns, True)
+        if copy.get_editor_property("nanite_settings").get_editor_property("shape_preservation") != none:
+            raise RuntimeError(f"{path}_Bare still keeps its shape as voxels")
+        eal.save_loaded_asset(copy)
+        log(f"{path}_Bare: made, no voxels")
+    return copy
+
+
 def tinted_leaves(path, c, glow=None):
     """The PVE deciduous leaves in colour c (linear): base colour, back side and the light
     through them. With glow (the colour of that light) the leaf texture is greyed first, so

@@ -148,6 +148,8 @@ def trees(info):
     leaves = {"olive": rb.tinted_leaves(f"{MATS}/MI_Leaves_olive", *OLIVE), "bare": hidden_material()}
     for name, (models, sink, leaf) in TREE_SPECIES.items():
         meshes = [m for m in (load(f"{TREES}/SM_{x}") for x in models) if m]
+        if leaf == "bare":
+            meshes = [rb.bare_mesh(m) for m in meshes]
         if not meshes:
             continue
         mats = None

@@ -252,9 +252,14 @@ this project's `Generated/<folder>/`.
 
 - [ ] Engine: content saved by a newer engine won't load in an older one. Keep both PCs on 5.9.
 - [ ] Dead trees and snags hide their leaves with `M_Hidden` (opacity 0); under Nanite Foliage
-      those leaves come back far off as voxels (Transylvania's twisted trees, faf1ed0). Real
-      fix: leafless meshes (Geometry Script `delete_triangles_by_material_id`; the material ID
-      is not the slot index, only 1 triangle matched ID 1, check the histogram).
+      those leaves come back far off as voxels (first seen on Transylvania's twisted trees,
+      faf1ed0). `rb.bare_mesh` now gives them `SM_*_Bare` copies built without voxels, and
+      `tools/bare_trees.py` swaps those into the built levels (no rebuild or CSVs needed, so it
+      also runs on the ride PC: `tools\bare_trees.bat`, or `bare_trees.bat undo` for the old models). **Not run in Unreal
+      yet**: check dead trees near and far, and the frame rate. If leaves still come back, the
+      voxels are in the leaf parts of the PVE assembly; then delete the leaves (Geometry Script
+      `delete_triangles_by_material_id`; the material ID is not the slot index, only 1
+      triangle matched ID 1, check the histogram).
 
 ### To do on the ride PC
 
