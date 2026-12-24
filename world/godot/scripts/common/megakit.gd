@@ -53,10 +53,13 @@ static func reset() -> void:
 
 ## Share of the triangles kept at each LOD tier (Godot's mesh simplifier picks them).
 const TIER_SHARE := [1.0, 0.3, 0.08]
+## Share of a tree's leaf cards kept at each tier; the kept ones grow to make up for the
+## rest (the mesh simplifier just drops cards, which left far trees nearly leafless).
+const LEAF_SHARE := [1.0, 0.45, 0.2]
 
 
 ## The model `name` as one mesh, its surfaces with our materials for `tier`; tiers 1 and
-## 2 are simplified to TIER_SHARE of the triangles.
+## 2 are simplified to TIER_SHARE of the triangles, tree leaves to LEAF_SHARE of the cards.
 static func mesh(name: String, style: int, tier := 0) -> ArrayMesh:
 	var key := "%s:%d:%d" % [name, style, tier]
 	if _meshes.has(key):
@@ -87,11 +90,16 @@ static func mesh(name: String, style: int, tier := 0) -> ArrayMesh:
 				verts[i] = xf * verts[i]
 				normals[i] = (xf.basis * normals[i]).normalized()
 			_rework_normals(verts, normals, style, cut)
+			var thin_leaves := style == TREE and cut and tier > 0 and tier < LEAF_SHARE.size()
+			if thin_leaves:
+				arrays[Mesh.ARRAY_INDEX] = _fewer_cards(verts, arrays[Mesh.ARRAY_INDEX], LEAF_SHARE[tier])
 			arrays[Mesh.ARRAY_VERTEX] = verts
 			arrays[Mesh.ARRAY_NORMAL] = normals
 			arrays[Mesh.ARRAY_TANGENT] = null
 			arrays[Mesh.ARRAY_COLOR] = null   # their baked darkening; only our instance tint applies
-			if tier > 0 and tier < TIER_SHARE.size():
+			if thin_leaves:
+				pass
+			elif tier > 0 and tier < TIER_SHARE.size():
 				arrays[Mesh.ARRAY_INDEX] = _simplified(arrays, TIER_SHARE[tier])
 			elif tier == PROP_FAR:
 				arrays[Mesh.ARRAY_INDEX] = _simplified(arrays, 0.25)
@@ -117,6 +125,59 @@ static func _simplified(arrays: Array, share: float) -> PackedInt32Array:
 	if best == full and im.get_surface_lod_count(0) > 0:
 		best = im.get_surface_lod_indices(0, im.get_surface_lod_count(0) - 1)   # can't go that low: simplest there is
 	return best
+
+
+## Index list with an even `share` of the leaf cards (groups of triangles that share
+## vertices). The kept cards are scaled about their centres, in `verts`, so that their
+## total area stays that of all the cards: the crown looks as full with fewer triangles.
+static func _fewer_cards(verts: PackedVector3Array, index: PackedInt32Array, share: float) -> PackedInt32Array:
+	var parent := PackedInt32Array()
+	parent.resize(verts.size())
+	for i in verts.size():
+		parent[i] = i
+	for t in range(0, index.size(), 3):
+		var a := _card_of(parent, index[t])
+		parent[_card_of(parent, index[t + 1])] = a
+		parent[_card_of(parent, index[t + 2])] = a
+	var cards := {}   # card -> kept? Picked in the model's order, so evenly along the branches
+	var area_all := 0.0
+	var area_kept := 0.0
+	for t in range(0, index.size(), 3):
+		var card := _card_of(parent, index[t])
+		if not cards.has(card):
+			cards[card] = floori((cards.size() + 1) * share) > floori(cards.size() * share)
+		var area := (verts[index[t + 1]] - verts[index[t]]).cross(verts[index[t + 2]] - verts[index[t]]).length()
+		area_all += area
+		if cards[card]:
+			area_kept += area
+	if area_kept <= 0.0:
+		return index
+	var out := PackedInt32Array()
+	var corners := {}   # kept card -> its vertices
+	for t in range(0, index.size(), 3):
+		var card := _card_of(parent, index[t])
+		if not cards[card]:
+			continue
+		if not corners.has(card):
+			corners[card] = {}
+		for k in 3:
+			out.append(index[t + k])
+			corners[card][index[t + k]] = true
+	var grow := sqrt(area_all / area_kept)
+	for card: int in corners:
+		var center := Vector3.ZERO
+		for i: int in corners[card]:
+			center += verts[i]
+		center /= (corners[card] as Dictionary).size()
+		for i: int in corners[card]:
+			verts[i] = center + (verts[i] - center) * grow
+	return out
+
+
+static func _card_of(parent: PackedInt32Array, i: int) -> int:
+	while parent[i] != i:
+		i = parent[i]
+	return i
 
 
 static func _to_root(node: Node3D, root: Node3D) -> Transform3D:

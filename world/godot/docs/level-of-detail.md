@@ -88,6 +88,11 @@ popping. `--fade=off` turns the dissolve bands off (instant per-tree switch).
 Other categories switch per chunk without a fade. They're small on screen at their
 boundaries, and grass fades in its own shader.
 
+The imported twisted trees (`MegaKit`) get their light and far tiers from Godot's mesh
+simplifier, but only for the bark: on leaf cards it just drops cards, and far trees were
+left nearly leafless. `MegaKit._fewer_cards` keeps an even share of the cards and enlarges
+them, so every tier has the same leaf area.
+
 ## Using it
 
 - **F4** shows each category's scale and the frame cost (95th percentile against the
